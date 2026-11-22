@@ -191,7 +191,7 @@ export default function MarketingNavbar({ solid = false, showThemeToggle }: Prop
 
                 {isClient ? (
                   <>
-                    <ClientMenuLink to="/profile" icon={User} label="My Profile" active={isActivePath("/profile")} />
+                    <ClientMenuLink to="/profile" icon={User} label="Profile Settings" active={isActivePath("/profile")} />
                     <ClientMenuLink to="/bookings" icon={Calendar} label="My Bookings" active={isActivePath("/bookings")} />
                     <ClientMenuLink to="/favorites" icon={Heart} label="Favorites" active={isActivePath("/favorites")} />
                     <ClientMenuLink to="/reviews" icon={Star} label="My Reviews" active={isActivePath("/reviews")} />
@@ -283,7 +283,7 @@ export default function MarketingNavbar({ solid = false, showThemeToggle }: Prop
                           variant="outline"
                           className={cn("w-full", isActivePath("/profile") && "bg-primary/10 text-primary border-primary/30")}
                         >
-                          <User className="w-4 h-4 mr-2" />My Profile
+                          <User className="w-4 h-4 mr-2" />Profile Settings
                         </Button>
                       </Link>
                       <Link to="/bookings" onClick={() => setOpen(false)}>
