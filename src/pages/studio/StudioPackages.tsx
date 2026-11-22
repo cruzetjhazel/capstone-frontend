@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import {
-  Plus, Archive, Sparkles, Wand2, Package, Save, Copy,
+  Plus, Archive, Sparkles, Wand2, Package, Save,
   FileBox, Eye, EyeOff, AlertTriangle, X, Info, RotateCcw, Trash2, Loader2,
   Pencil, CheckCircle2, XCircle, ListChecks, PackageX,
   Tag, Clock, CalendarDays, CalendarPlus, Users, MapPin,
@@ -129,8 +129,6 @@ interface PackageFormState {
   price: number;
   description: string;
   inclusions: PackageInclusion[];
-  // blank = same price everywhere; otherwise charged when the booking is not at the studio.
-  outdoorPrice: number | "";
   // 0 / blank = no fixed duration (sent to the API as null).
   durationMinutes: number;
   bufferMinutes: number;
@@ -140,14 +138,14 @@ interface PackageFormState {
 }
 function emptyPackageForm(): PackageFormState {
   return {
-    name: "", price: 2500, outdoorPrice: "", description: "", inclusions: [],
+    name: "", price: 2500, description: "", inclusions: [],
     durationMinutes: DEFAULT_DURATION_MINUTES, bufferMinutes: 0, scheduleMode: "timed",
     allowsMultipleSessions: false, maxSessions: "",
   };
 }
 function packageFormFromRecord(p: PackageRecord): PackageFormState {
   return {
-    name: p.name, price: p.price, outdoorPrice: p.outdoorPrice ?? "", description: p.description, inclusions: (p.includedItems as unknown as Array<string | { name?: string; detail?: string }>).map((i) =>
+    name: p.name, price: p.price, description: p.description, inclusions: (p.includedItems as unknown as Array<string | { name?: string; detail?: string }>).map((i) =>
       typeof i === "string"
         ? { name: i, detail: "" }
         : { name: i.name ?? "", detail: i.detail ?? "" }
@@ -182,9 +180,8 @@ function PackageFormModal({
     form.allowsMultipleSessions && form.maxSessions !== "" && Number(form.maxSessions) > 15
       ? "Maximum sessions can't be more than 15."
       : "";
-  const outdoorPriceError =
-    form.outdoorPrice !== "" && !(Number(form.outdoorPrice) > 0) ? "Outdoor price must be greater than ₱0, or leave it blank." : "";
-  const canSubmit = !!form.name.trim() && !priceError && !outdoorPriceError && !durationError && !bufferError && !sessionsError;
+
+  const canSubmit = !!form.name.trim() && !priceError && !durationError && !bufferError && !sessionsError;
 
   const handleSubmit = () => {
     if (!canSubmit) return;
@@ -195,7 +192,7 @@ function PackageFormModal({
         .map((i) => ({ name: i.name.trim(), detail: i.detail.trim() }))
         .filter((i) => i.name),
       price: Number(form.price) || 0,
-      outdoor_price: form.outdoorPrice === "" ? null : Number(form.outdoorPrice),
+
       duration_minutes: Number(form.durationMinutes) > 0 ? Number(form.durationMinutes) : null,
       buffer_minutes: isOpen ? 0 : Number(form.bufferMinutes) || 0,
       schedule_mode: form.scheduleMode,
@@ -220,18 +217,7 @@ function PackageFormModal({
         <Input type="number" min={0} className="h-9 text-sm font-semibold" value={form.price === 0 ? "" : form.price} onChange={(e) => set({ price: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)) })} />
         {priceError && <p className="text-[11px] text-destructive">{priceError}</p>}
       </div>
-      <div className="space-y-1">
-        <Label className="text-xs">Outdoor / On-location Price (₱) <span className="text-muted-foreground font-normal">(optional)</span></Label>
-        <Input
-          type="number" min={0} className="h-9 text-sm" placeholder="Same as the price above"
-          value={form.outdoorPrice}
-          onChange={(e) => set({ outdoorPrice: e.target.value === "" ? "" : Math.max(0, Number(e.target.value)) })}
-        />
-        {outdoorPriceError && <p className="text-[11px] text-destructive">{outdoorPriceError}</p>}
-        <p className="text-[11px] text-muted-foreground">
-          Charged instead of the price above when the client books anywhere other than your studio. Leave blank to charge the same price everywhere.
-        </p>
-      </div>
+
       <div className="rounded-lg border border-border p-3 flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold">Open-ended (start time only)</p>
@@ -292,7 +278,7 @@ function PackageFormModal({
 
       <div className="space-y-1">
         <Label className="text-xs">Short Description</Label>
-        <Input className="h-9 text-sm" placeholder="Short description" value={form.description} onChange={(e) => set({ description: e.target.value })} />
+        <Input className="h-9 text-sm" placeholder="Short description" maxLength={500} value={form.description} onChange={(e) => set({ description: e.target.value })} />
       </div>
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
@@ -393,7 +379,7 @@ function AddOnFormModal({
       </div>
       <div className="space-y-1">
         <Label className="text-xs">Short Description</Label>
-        <Input className="h-9 text-sm" placeholder="Short description" value={form.description} onChange={(e) => set({ description: e.target.value })} />
+        <Input className="h-9 text-sm" placeholder="Short description" maxLength={500} value={form.description} onChange={(e) => set({ description: e.target.value })} />
       </div>
       <div className="space-y-1">
         <Label className="text-xs">Price (₱)</Label>
@@ -415,9 +401,7 @@ function AddOnFormModal({
 function pricingSummary(cfg: CustomPackageConfigRecord): string {
   const peso = (n: number | null | undefined) => `₱${Number(n ?? 0).toLocaleString()}`;
   switch (cfg.pricingModel) {
-    case "hourly": return cfg.outdoorHourlyRate != null
-      ? `${peso(cfg.hourlyRate)} per hour (studio) · ${peso(cfg.outdoorHourlyRate)} per hour (outdoor)`
-      : `${peso(cfg.hourlyRate)} per hour`;
+    case "hourly": return `${peso(cfg.hourlyRate)} per hour`;
     case "per_day": return `${peso(cfg.unitRate)} per day`;
     case "per_person": return `${peso(cfg.unitRate)} per person`;
     default: return `Fixed base fee ${peso(cfg.baseFee)}`;
@@ -496,10 +480,7 @@ export default function StudioPackages() {
     }
   };
 
-  const openDuplicatePackage = (pkg: PackageRecord) => {
-    const base = packageFormFromRecord(pkg);
-    setPackageModal({ mode: "create", initial: { ...base, name: `${base.name} (Copy)` } });
-  };
+
 
   const handleStatusChangeClick = async (pkg: PackageRecord) => {
     if (publishPackage.isPending || revertPackage.isPending) return;
@@ -770,9 +751,11 @@ export default function StudioPackages() {
 
                   <div className="border-t border-border/50 pt-3 space-y-2">
                     <div className="flex items-center gap-2">
+                      {pk.status !== "published" && (
                       <Button size="sm" variant="outline" className="flex-1 text-xs h-8 gap-1.5" onClick={() => setPackageModal({ mode: "edit", source: pk, initial: packageFormFromRecord(pk) })}>
                         <Pencil className="w-3.5 h-3.5" /> Edit
                       </Button>
+                      )}
                       <Button
                         variant={pk.status === "published" ? "secondary" : "default"}
                         className="flex-1 text-xs h-8 gap-1.5"
@@ -782,15 +765,13 @@ export default function StudioPackages() {
                         {(publishPackage.isPending || revertPackage.isPending) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         {pk.status === "published" ? "Revert to Draft" : "Publish"}
                       </Button>
+                      {pk.status !== "published" && (
+                        <Button variant="outline" size="icon" className="h-8 w-8 shrink-0 text-destructive hover:bg-destructive/10" onClick={() => handleArchivePackage(pk)} title="Archive">
+                          <Archive className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => openDuplicatePackage(pk)} title="Duplicate">
-                        <Copy className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => handleArchivePackage(pk)} title="Archive">
-                        <Archive className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
+
                   </div>
                 </div>
               ))}
@@ -1042,8 +1023,7 @@ function CustomPackageDrawer({
 
   const [hourlyRate, setHourlyRate] = useState<number>(customConfig?.hourlyRate ?? 0);
   useEffect(() => setHourlyRate(customConfig?.hourlyRate ?? 0), [customConfig?.hourlyRate]);
-  const [outdoorHourlyRate, setOutdoorHourlyRate] = useState<number | "">(customConfig?.outdoorHourlyRate ?? "");
-  useEffect(() => setOutdoorHourlyRate(customConfig?.outdoorHourlyRate ?? ""), [customConfig?.outdoorHourlyRate]);
+
   const [minHours, setMinHours] = useState<number>(customConfig?.minHours ?? 1);
   useEffect(() => setMinHours(customConfig?.minHours ?? 1), [customConfig?.minHours]);
   const [maxHours, setMaxHours] = useState<number>(customConfig?.maxHours ?? 8);
@@ -1070,7 +1050,7 @@ function CustomPackageDrawer({
     || (pricingModel === "fixed" && Number(baseFee) !== Number(customConfig?.baseFee ?? 0))
     || (pricingModel === "hourly" && (
       Number(hourlyRate) !== Number(customConfig?.hourlyRate ?? 0)
-      || Number(outdoorHourlyRate || 0) !== Number(customConfig?.outdoorHourlyRate ?? 0)
+
       || Number(minHours) !== Number(customConfig?.minHours ?? 1)
       || Number(maxHours) !== Number(customConfig?.maxHours ?? 8)))
     || (isUnitModel && (
@@ -1249,7 +1229,7 @@ function CustomPackageDrawer({
     setBufferMinutes(customConfig?.bufferMinutes ?? 0);
     setPricingModel(storedModel);
     setHourlyRate(customConfig?.hourlyRate ?? 0);
-    setOutdoorHourlyRate(customConfig?.outdoorHourlyRate ?? "");
+
     setMinHours(customConfig?.minHours ?? 1);
     setMaxHours(customConfig?.maxHours ?? 8);
     setUnitRate(customConfig?.unitRate ?? 0);
@@ -1297,7 +1277,7 @@ function CustomPackageDrawer({
           base_fee: pricingModel === "fixed" ? (Number(baseFee) || 0) : null,
           base_hours: null,
           hourly_rate: pricingModel === "hourly" ? (Number(hourlyRate) || 0) : null,
-          outdoor_hourly_rate: pricingModel === "hourly" && outdoorHourlyRate !== "" && Number(outdoorHourlyRate) > 0 ? Number(outdoorHourlyRate) : null,
+          outdoor_hourly_rate: null,
           min_hours: pricingModel === "hourly" ? (Number(minHours) || 1) : null,
           max_hours: pricingModel === "hourly" ? (Number(maxHours) || 8) : null,
           unit_rate: isUnitModel ? (Number(unitRate) || 0) : null,
@@ -1435,17 +1415,7 @@ function CustomPackageDrawer({
           </div>
         )}
 
-        {pricingModel === "hourly" && (
-          <div className="space-y-1">
-            <Label className="text-[11px]"><MapPin className="inline w-3 h-3 mr-1 -mt-0.5" />On-location rate / hr (₱) <span className="text-muted-foreground font-normal">(optional)</span></Label>
-            <Input
-              type="number" min={0} className="h-9 text-sm" placeholder="Same as studio rate"
-              value={outdoorHourlyRate}
-              onChange={(e) => setOutdoorHourlyRate(e.target.value === "" ? "" : Math.max(0, Number(e.target.value)))}
-            />
-            <p className="text-[11px] text-muted-foreground">Charged when the shoot is not at your studio. Blank = same rate everywhere.</p>
-          </div>
-        )}
+
 
         {isUnitModel && (
           <div className={cn("grid gap-2", pricingModel === "per_person" ? "grid-cols-3" : "grid-cols-2")}>
