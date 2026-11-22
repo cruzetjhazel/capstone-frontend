@@ -286,7 +286,7 @@ export default function StudioArchive() {
         {/* Header Section */}
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-heading font-bold">Safe Archive</h1>
+            <h1 className="text-2xl font-heading font-bold">Archive</h1>
             <p className="text-sm text-muted-foreground mt-1">
               Every archived package, add-on, calculator tier, portfolio image, and walk-in client lives here. Restore them or permanently delete the ones that are eligible.
             </p>

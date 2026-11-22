@@ -31,7 +31,7 @@ const pageTitles: Record<string, string> = {
   "/studio/clients": "Client Directory (CRM)",
   "/studio/reviews": "Client Feedback Reviews",
   "/studio/documents": "Contracts & Invoices",
-  "/studio/archive": "Safe Archive & Trash",
+  "/studio/archive": "Archive",
   "/studio/logs": "Activity & Audit Logs",
   "/studio/notifications": "Notifications",
   "/admin": "Admin Dashboard",

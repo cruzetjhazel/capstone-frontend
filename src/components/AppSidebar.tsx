@@ -87,7 +87,7 @@ const studioNav: NavCategory[] = [
   {
     title: "SYSTEM & UTILITIES",
     items: [
-      { label: "Safe Archive", icon: Trash2, to: "/studio/archive" },
+      { label: "Archive", icon: Trash2, to: "/studio/archive" },
       { label: "Activity Logs", icon: ShieldAlert, to: "/studio/logs" },
       { label: "Profile Settings", icon: Settings, to: "/studio/settings" },
       { label: "My Reports", icon: ClipboardList, to: "/studio/reports" },
