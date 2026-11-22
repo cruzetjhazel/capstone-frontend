@@ -45,7 +45,7 @@ const clientNav: NavCategory[] = [
   {
     title: "ACCOUNT",
     items: [
-      { label: "Settings", icon: Settings, to: "/profile" },
+      { label: "Profile Settings", icon: Settings, to: "/profile" },
     ]
   },
   {
@@ -89,7 +89,7 @@ const studioNav: NavCategory[] = [
     items: [
       { label: "Safe Archive", icon: Trash2, to: "/studio/archive" },
       { label: "Activity Logs", icon: ShieldAlert, to: "/studio/logs" },
-      { label: "Settings", icon: Settings, to: "/studio/settings" },
+      { label: "Profile Settings", icon: Settings, to: "/studio/settings" },
       { label: "My Reports", icon: ClipboardList, to: "/studio/reports" },
     ]
   }
