@@ -812,7 +812,6 @@ export default function StudioSettings() {
                   <Input value={phoneShown ?? user?.phoneNumber ?? ""} disabled className="bg-muted/50 cursor-not-allowed" />
                   <Button type="button" variant="outline" size="sm" onClick={() => setShowPhoneModal(true)}>Change</Button>
                 </div>
-                <p className="text-[11px] text-muted-foreground">Changing your number needs your current password and is recorded in your activity log.</p>
               </div>
             </div>
 
