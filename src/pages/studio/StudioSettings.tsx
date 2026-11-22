@@ -613,6 +613,79 @@ export default function StudioSettings() {
     }
   };
 
+  // ---- Change email / phone (same flow as the client profile) ----
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [emailForm, setEmailForm] = useState({ email: "", password: "" });
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [showPhoneModal, setShowPhoneModal] = useState(false);
+  const [phoneForm, setPhoneForm] = useState({ phone: "", password: "" });
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [phoneBusy, setPhoneBusy] = useState(false);
+  const [phoneShown, setPhoneShown] = useState<string | null>(null);
+
+  const requestEmailChange = async () => {
+    if (!emailForm.email.trim()) return setEmailError("Enter your new email address.");
+    if (!emailForm.password) return setEmailError("Enter your current password to continue.");
+    setEmailBusy(true);
+    setEmailError(null);
+    try {
+      const res = await api.post("/photographer/change-email", {
+        email: emailForm.email.trim(),
+        current_password: emailForm.password,
+      });
+      setPendingEmail(res.data?.data?.pending_email ?? emailForm.email.trim());
+      toast.success("Verification link sent. Your current email stays active until you verify the new one.");
+      setShowEmailModal(false);
+      setEmailForm({ email: "", password: "" });
+    } catch (err) {
+      setEmailError(getApiErrorMessage(err, "Could not start the email change."));
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const resendEmailChange = async () => {
+    try {
+      await api.post("/photographer/change-email/resend");
+      toast.success(`Verification link re-sent to ${pendingEmail}.`);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Could not resend the verification email."));
+    }
+  };
+
+  const cancelEmailChange = async () => {
+    try {
+      await api.post("/photographer/change-email/cancel");
+      setPendingEmail(null);
+      toast.success("Email change cancelled.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Could not cancel the email change."));
+    }
+  };
+
+  const changePhone = async () => {
+    if (!phoneForm.phone.trim()) return setPhoneError("Enter your new mobile number.");
+    if (!phoneForm.password) return setPhoneError("Enter your current password to continue.");
+    setPhoneBusy(true);
+    setPhoneError(null);
+    try {
+      const res = await api.post("/photographer/change-contact-number", {
+        phone_number: phoneForm.phone.trim(),
+        current_password: phoneForm.password,
+      });
+      setPhoneShown(res.data?.data?.phone_number ?? phoneForm.phone.trim());
+      toast.success("Contact number updated successfully!");
+      setShowPhoneModal(false);
+      setPhoneForm({ phone: "", password: "" });
+    } catch (err) {
+      setPhoneError(getApiErrorMessage(err, "Could not update your contact number."));
+    } finally {
+      setPhoneBusy(false);
+    }
+  };
+
   // Deep links from the profile checklist modal (e.g. /studio/settings#gcash).
   useEffect(() => {
     if (isLoading) return;
@@ -651,7 +724,7 @@ export default function StudioSettings() {
       <div className="max-w-4xl mx-auto space-y-6 animate-fade-up pb-24 relative">
 
         <div className="bg-card p-6 rounded-xl border border-border/50 card-shadow">
-          <h1 className="text-2xl font-heading font-bold">Photographer Settings</h1>
+          <h1 className="text-2xl font-heading font-bold">Profile Settings</h1>
           <p className="text-muted-foreground mt-1 text-sm">
             Manage your public profile, coverage, rates, payments, and account security.
           </p>
@@ -710,10 +783,22 @@ export default function StudioSettings() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div id="account-email" className="space-y-2 scroll-mt-24">
                 <div className="flex items-center justify-between gap-2">
-                  <Label>Account Email (Read-Only)</Label>
+                  <Label>Account Email</Label>
                   <EmailVerifiedBadge verified={user?.emailVerified} />
                 </div>
-                <Input value={user?.email ?? ""} disabled className="bg-muted/50 cursor-not-allowed" />
+                <div className="flex gap-2">
+                  <Input value={user?.email ?? ""} disabled className="bg-muted/50 cursor-not-allowed" />
+                  <Button type="button" variant="outline" size="sm" onClick={() => setShowEmailModal(true)}>Change</Button>
+                </div>
+                {pendingEmail && (
+                  <div className="text-[11px] rounded-md border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-900/50 px-2 py-1.5 space-y-1">
+                    <p>Waiting for verification: <strong>{pendingEmail}</strong>. Your current email stays active until you verify it.</p>
+                    <div className="flex gap-3">
+                      <button type="button" className="underline" onClick={resendEmailChange}>Resend link</button>
+                      <button type="button" className="underline" onClick={cancelEmailChange}>Cancel change</button>
+                    </div>
+                  </div>
+                )}
                 {user?.emailVerified === false && (
                   <p className="text-[11px] text-amber-700 dark:text-amber-400">
                     Check your inbox (or spam) for the verification link.
@@ -721,9 +806,12 @@ export default function StudioSettings() {
                 )}
               </div>
               <div className="space-y-2">
-                <Label>Public Contact Phone (Read-Only)</Label>
-                <Input value={user?.phoneNumber ?? ""} disabled className="bg-muted/50 cursor-not-allowed" />
-                <p className="text-[11px] text-muted-foreground">Contact support to change your registered phone number.</p>
+                <Label>Public Contact Phone</Label>
+                <div className="flex gap-2">
+                  <Input value={phoneShown ?? user?.phoneNumber ?? ""} disabled className="bg-muted/50 cursor-not-allowed" />
+                  <Button type="button" variant="outline" size="sm" onClick={() => setShowPhoneModal(true)}>Change</Button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">Changing your number needs your current password and is recorded in your activity log.</p>
               </div>
             </div>
 
@@ -1016,6 +1104,49 @@ export default function StudioSettings() {
           </div>
         </section>
       </div>
+
+      {showEmailModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border/50 rounded-xl shadow-lg max-w-md w-full p-6 space-y-4">
+            <h3 className="font-bold text-lg">Change email address</h3>
+            <p className="text-sm text-muted-foreground">We'll send a link to the new address. Your current email stays active until you open it.</p>
+            {emailError && <p className="text-xs text-destructive">{emailError}</p>}
+            <div className="space-y-2">
+              <Label>New email</Label>
+              <Input type="email" value={emailForm.email} onChange={(e) => setEmailForm((f) => ({ ...f, email: e.target.value }))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Current password</Label>
+              <Input type="password" autoComplete="current-password" value={emailForm.password} onChange={(e) => setEmailForm((f) => ({ ...f, password: e.target.value }))} />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" disabled={emailBusy} onClick={() => { setShowEmailModal(false); setEmailError(null); }}>Cancel</Button>
+              <Button size="sm" disabled={emailBusy} onClick={requestEmailChange}>{emailBusy ? "Sending…" : "Send verification link"}</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPhoneModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
+          <div className="bg-card border border-border/50 rounded-xl shadow-lg max-w-md w-full p-6 space-y-4">
+            <h3 className="font-bold text-lg">Change contact number</h3>
+            {phoneError && <p className="text-xs text-destructive">{phoneError}</p>}
+            <div className="space-y-2">
+              <Label>New mobile number</Label>
+              <Input inputMode="numeric" placeholder="09XXXXXXXXX" value={phoneForm.phone} onChange={(e) => setPhoneForm((f) => ({ ...f, phone: e.target.value }))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Current password</Label>
+              <Input type="password" autoComplete="current-password" value={phoneForm.password} onChange={(e) => setPhoneForm((f) => ({ ...f, password: e.target.value }))} />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" disabled={phoneBusy} onClick={() => { setShowPhoneModal(false); setPhoneError(null); }}>Cancel</Button>
+              <Button size="sm" disabled={phoneBusy} onClick={changePhone}>{phoneBusy ? "Saving…" : "Save number"}</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* STICKY ACTION BAR — same pattern as ClientProfile.tsx */}
       {isDirty && (
