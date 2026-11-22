@@ -413,7 +413,7 @@ export default function Profile() {
           <div className="pointer-events-none absolute -right-4 -top-4 h-28 w-28 rounded-full border-[10px] border-primary/10 sm:h-36 sm:w-36" />
           <div className="relative flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-xl sm:text-2xl font-heading font-bold text-foreground">Account Settings</h1>
+              <h1 className="text-xl sm:text-2xl font-heading font-bold text-foreground">Profile Settings</h1>
               <p className="text-sm text-muted-foreground mt-1">
                 Manage your profile, preferences, and security.
               </p>
