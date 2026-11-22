@@ -17,6 +17,7 @@ import {
   type PhotographerApplication,
 } from "@/services/photographerApplicationService";
 import toast from "react-hot-toast";
+import TravelFeesCard from "@/components/TravelFeesCard";
 import { prepareImageForUpload } from "@/lib/prepareImage";
 
 import {
@@ -947,6 +948,7 @@ export default function StudioSettings() {
             </div>
 
             <div className="space-y-2 pt-2">
+              <TravelFeesCard coverageArea={initialBusiness.coverageArea} />
               <Label className="flex items-center gap-1.5"><Layers className="w-4 h-4 text-primary" /> Shooting Types Supported</Label>
               <div className="flex flex-wrap gap-2">
                 {SHOOTING_TYPES.map((type) => {
