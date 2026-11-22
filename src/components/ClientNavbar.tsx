@@ -131,7 +131,7 @@ export function ClientNavbar() {
                     className="cursor-pointer rounded-lg"
                     onClick={() => navigate("/profile")}
                   >
-                    <User className="w-4 h-4 mr-2" /> My Profile
+                    <User className="w-4 h-4 mr-2" /> Profile Settings
                   </DropdownMenuItem>
                 </div>
                 <DropdownMenuSeparator className="bg-border/50" />
