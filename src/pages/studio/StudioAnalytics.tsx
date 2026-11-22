@@ -234,28 +234,6 @@ export default function StudioAnalytics() {
               ))}
             </div>
 
-            <div className="bg-card rounded-xl card-shadow border border-border/50 p-6">
-              <div className="flex items-center justify-between mb-6">
-                <div>
-                  <h3 className="font-heading font-semibold">Profile Views</h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">How many people checked out your public profile</p>
-                </div>
-                <Eye className="w-4 h-4 text-muted-foreground" />
-              </div>
-              <ResponsiveContainer width="100%" height={220}>
-                <AreaChart data={data.monthly}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(25, 10%, 90%)" />
-                  <XAxis dataKey="month" tick={{ fontSize: 12 }} />
-                  <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
-                  <Tooltip
-                    contentStyle={{ borderRadius: 8, fontSize: 13 }}
-                    formatter={(value: number) => [value, "Views"]}
-                  />
-                  <Area type="monotone" dataKey="views" stroke="hsl(199, 89%, 48%)" fill="hsl(199, 89%, 48%)" fillOpacity={0.15} strokeWidth={2} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 bg-card rounded-xl card-shadow border border-border/50 p-6">
                 <h3 className="font-heading font-semibold mb-6">Revenue Trend</h3>
