@@ -986,23 +986,6 @@ export default function StudioSettings() {
               </div>
               <p className="text-xs text-muted-foreground">Your submitted documents are reviewed and approved by administrators.</p>
             </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" className="gap-1.5" disabled={!application?.documentsSubmitted.governmentId}
-                onClick={() => handleViewDocument("government_id", "Government ID")}>
-                <FileText className="w-4 h-4" /> Government ID
-              </Button>
-              <Button variant="outline" size="sm" className="gap-1.5" disabled={!application?.documentsSubmitted.selfieWithId}
-                onClick={() => handleViewDocument("selfie_with_id", "Selfie Holding ID")}>
-                <FileText className="w-4 h-4" /> Selfie ID
-              </Button>
-              {isStudioOwner && (
-                <Button variant="outline" size="sm" className="gap-1.5" disabled={!application?.documentsSubmitted.businessPermit}
-                  onClick={() => handleViewDocument("business_permit", "Business Permit / DTI Registration")}>
-                  <FileText className="w-4 h-4" /> Business Permit
-                </Button>
-              )}
-            </div>
           </div>
         </section>
 
