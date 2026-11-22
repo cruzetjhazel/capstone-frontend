@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams, Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft, ArrowRight, Check,
@@ -24,6 +24,7 @@ import { useMonthAvailability, useAvailableStartTimes, availableStartTimesQuery 
 import { useClientProfile } from "@/hooks/useClientProfile";
 import toast from "react-hot-toast";
 import { useRole } from "@/contexts/RoleContext";
+import api from "@/lib/api";
    import { bookingService, type CreateBookingPayload } from "@/services/bookingService";
    // BUDGET FEATURE (disabled): import { BudgetOfferField, NegotiationBanner } from "@/components/booking/BudgetOfferField";
 import { locationService, type Province, type CityMunicipality, type Barangay } from "@/services/locationService";
@@ -297,24 +298,8 @@ export default function Booking() {
   const { data: clientProfile } = useClientProfile();
 
   const { data: rawPhotographer, isLoading: loadingPhotographer } = usePhotographer(id);
-  // Location-based rates: "Studio" uses the normal prices. Any other location type uses the
-  // photographer's outdoor / on-location price when they set one. This is declared here,
-  // above everything that reads `photographer`, so every price on the page follows it.
   const [locationType, setLocationType] = useState(locationTypes[0]);
-  const photographer = useMemo(() => {
-    if (!rawPhotographer || locationType === "Studio") return rawPhotographer;
-    const cr = rawPhotographer.customRates;
-    return {
-      ...rawPhotographer,
-      packages: rawPhotographer.packages.map((pk) => ({
-        ...pk,
-        price: pk.outdoorPrice != null ? Number(pk.outdoorPrice) : pk.price,
-      })),
-      customRates: cr && cr.hourlyRate != null && cr.outdoorHourlyRate != null
-        ? { ...cr, hourlyRate: cr.outdoorHourlyRate }
-        : cr,
-    };
-  }, [rawPhotographer, locationType]);
+  const photographer = rawPhotographer;
   const { data: allPhotographers = [] } = usePhotographers();
   const rates = photographer?.customRates ?? defaultCustomRates;
   // Per-day / per-person custom pricing: the price is rate x quantity and the
@@ -425,10 +410,33 @@ export default function Booking() {
   const [provinceId, setProvinceId] = useState<number | null>(null);
   const [cityMunicipalityId, setCityMunicipalityId] = useState<number | null>(null);
 
+  // Transportation Fee for the chosen location. The server works out the zone, so this always matches the booking.
+  const { data: travelQuote } = useQuery({
+    queryKey: ["travelFee", id, locationType, provinceId, cityMunicipalityId],
+    enabled: !!id && locationType !== "Studio" && (locationType === "Outside Bicol" || (!!provinceId && !!cityMunicipalityId)),
+    queryFn: async () => {
+      const res = await api.get(`/photographers/${id}/travel-fee`, {
+        params: {
+          location_type: locationType.toLowerCase().trim().replace(/\s+/g, "_"),
+          province_id: provinceId ?? undefined,
+          city_municipality_id: cityMunicipalityId ?? undefined,
+        },
+      });
+      return (res.data?.data ?? res.data) as { zone: string | null; label: string | null; fee: number };
+    },
+  });
+  const travelFee = locationType !== "Studio" ? Number(travelQuote?.fee ?? 0) : 0;
   // Only offer locations the photographer actually covers (Areas Covered).
   const coverage = rawPhotographer?.coverageArea;
 
-  const allowedLocationTypeList = allowedLocationTypes(coverage, locationTypes);
+  // Only studio owners can be booked at "Studio" (false = explicitly not a studio owner).
+  const allowedLocationTypeList = allowedLocationTypes(coverage, locationTypes)
+    .filter((t) => t !== "Studio" || rawPhotographer?.isStudioOwner !== false);
+  useEffect(() => {
+    if (allowedLocationTypeList.length > 0 && !allowedLocationTypeList.includes(locationType)) {
+      setLocationType(allowedLocationTypeList[0]);
+    }
+  }, [allowedLocationTypeList.join("|")]);
   const allowedProvinces = provinces.filter((pv) => provinceAllowed(coverage, pv.name));
   const allowedCities = citiesMunicipalities.filter((c) => cityAllowed(coverage, c.name));
   const [barangayId, setBarangayId] = useState<number | null>(null);
@@ -957,10 +965,10 @@ export default function Booking() {
   const packageName = packageMode === "fixed" ? (pkg?.name ?? "—") : "Custom Package";
   const packagePhotos = packageMode === "fixed" ? (pkg?.photos ?? 0) : 0;
 
-  const subtotal = packagePrice + (packageMode === "fixed" ? selectedAddOns.reduce((sum, i) => sum + photographerAddOns[i].price, 0) : 0);
+  const subtotal = travelFee + packagePrice + (packageMode === "fixed" ? selectedAddOns.reduce((sum, i) => sum + photographerAddOns[i].price, 0) : 0);
 
   // Live itemized breakdown — drives the sidebar and the Review step.
-  const priceBreakdown: PriceLine[] = (() => {
+  const baseBreakdown: PriceLine[] = (() => {
     const lines: PriceLine[] = [];
 
     // ---- Fixed package + add-ons ----
@@ -1046,6 +1054,13 @@ export default function Booking() {
 
     return lines;
   })();
+
+  const priceBreakdown: PriceLine[] = travelFee > 0
+    ? [...baseBreakdown, {
+        key: "travel", section: "Transportation", label: travelQuote?.label ?? "Transportation fee",
+        detail: "Photographer's travel to this location", amount: travelFee, plus: true,
+      }]
+    : baseBreakdown;
 
   type StepValidation = { ok: boolean; reason?: string };
 
@@ -2145,9 +2160,7 @@ export default function Booking() {
                             </div>
                             <div className="shrink-0 text-right">
                             <p className="text-xl font-heading font-bold text-primary">{formatPrice(pk.price)}</p>
-                            {locationType !== "Studio" && rawPhotographer?.packages[i]?.outdoorPrice != null && (
-                              <p className="text-[10px] text-muted-foreground">Outdoor / on-location rate</p>
-                            )}
+
                           </div>
                           </div>
                           <div className="mt-4 pt-4 border-t border-border">
@@ -2603,7 +2616,7 @@ export default function Booking() {
 
               <div className="mt-5 space-y-2">
                 {!isLastStep ? (
-                  <Button className="w-full" size="lg" onClick={handleNext} disabled={!currentValidation.ok || isCheckingAvailability}>
+                  <Button className="w-full" size="lg" onClick={handleNext} disabled={isCheckingAvailability}>
                     {isCheckingAvailability
                       ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Checking availability…</>
                       : <>Continue <ArrowRight className="w-4 h-4 ml-2" /></>}

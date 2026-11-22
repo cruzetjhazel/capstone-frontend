@@ -414,7 +414,7 @@ export default function BookingDetails() {
   // Only offer actions that are actually available right now.
   const canShowReschedule = RESCHEDULE_MODIFY_ENABLED && canRescheduleBooking;
   const canShowModify = RESCHEDULE_MODIFY_ENABLED && canModifyDetails;
-  const canShowExtension = !!booking.extensionEligible;
+  const canShowExtension = false;
   const canShowPostpone = !!booking.allowedActions?.can_postpone;
   const showNoShow = booking.status === "confirmed" && !noShowAlreadyReported && !serviceTooFarAlong && canReportNoShow;
   const hasAnyAction = canShowReschedule || canShowModify || canShowExtension || canShowPostpone || canRequestCancellation || showNoShow;
@@ -927,6 +927,10 @@ export default function BookingDetails() {
                   )}
 
                   <div className="pt-2 border-t border-border/60 space-y-2">
+                    {!isCustom && <BreakdownRow label="Package & add-ons" value={formatPrice(booking.subtotal - Number((booking as any).travelFee ?? 0))} />}
+                    {Number((booking as any).travelFee ?? 0) > 0 && (
+                      <BreakdownRow label="Transportation fee" value={formatPrice(Number((booking as any).travelFee))} />
+                    )}
                     <BreakdownRow strong label="Total" value={formatPrice(booking.subtotal)} />
                     <BreakdownRow label="Paid so far" value={formatPrice(paidShown)} />
                     <BreakdownRow label="Balance" value={formatPrice(remainingBalance)} />

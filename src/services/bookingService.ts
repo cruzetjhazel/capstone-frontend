@@ -40,6 +40,8 @@ type RawBooking = {
   guest_count: number | null;
   subtotal: string;
   total_price: string;
+  travel_fee?: string | null;
+  travel_zone?: string | null;
   status: "pending" | "confirmed" | "completed" | "cancelled" | "expired" | "no_show" | "waitlisted";
   payment_status: "pending" | "pending_verification" | "partially_paid" | "fully_paid" | "failed" | "cancelled";
   cancellation_requested_at: string | null;
@@ -256,6 +258,7 @@ function toBookingRecord(raw: RawBooking): BookingRecord {
     packagePhotos: 0, // no dedicated backend field — Package model has no photo-count column
     addOns: [],
     subtotal: Number(raw.subtotal),
+    travelFee: Number(raw.travel_fee ?? 0),
     totalPrice: Number(raw.total_price),
     dueNow: raw.remaining_balance,
     balance: raw.remaining_balance,

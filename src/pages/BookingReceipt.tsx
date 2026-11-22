@@ -131,8 +131,8 @@ export default function BookingReceipt() {
       `Location: ${booking.eventLocation}`,
       "",
       "LINE ITEMS:",
-      `${booking.packageName} — ${formatPrice(booking.subtotal)}`,
-      ...booking.addOns.map((a: any) => `+ ${a.name} — ${formatPrice(a.price)}`),
+      `${booking.packageName} — ${formatPrice(booking.subtotal - Number((booking as any).travelFee ?? 0))}`,
+            ...(Number((booking as any).travelFee ?? 0) > 0 ? [`+ Transportation fee — ${formatPrice(Number((booking as any).travelFee))}`] : []),
       "",
       `Total Amount: ${formatPrice(totalPrice)}`,
       `Paid Online: ${formatPrice(onlinePayment.amount)}`,
@@ -232,8 +232,14 @@ export default function BookingReceipt() {
             <div className="px-3 space-y-4 mb-6">
               <div className="flex justify-between text-sm">
                 <span className="font-medium text-foreground">{booking.packageName}</span>
-                <span className="font-medium text-foreground">{formatPrice(booking.subtotal)}</span>
+                <span className="font-medium text-foreground">{formatPrice(booking.subtotal - Number((booking as any).travelFee ?? 0))}</span>
               </div>
+              {Number((booking as any).travelFee ?? 0) > 0 && (
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">+ Transportation fee</span>
+                  <span className="text-muted-foreground">{formatPrice(Number((booking as any).travelFee))}</span>
+                </div>
+              )}
               {(booking.addOns ?? []).map((a: any) => (
                 <div key={a.name} className="flex justify-between text-sm">
                   <span className="text-muted-foreground">+ {a.name}</span>

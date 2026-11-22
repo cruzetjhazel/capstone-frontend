@@ -59,6 +59,7 @@ type RawStudioBooking = {
   coverage_area_notice: boolean;
   subtotal: string;
   total_price: string;
+  travel_fee?: string | null;
   status: PhotographerBookingStatus;
   hold_expires_at: string | null;
   rejection_reason: string | null;
@@ -208,6 +209,7 @@ export interface StudioBookingRecord {
   specialRequests: string | null;
   coverageAreaNotice: boolean;
   subtotal: number;
+  travelFee?: number;
   totalPrice: number;
   status: PhotographerBookingStatus;
   rejectionReason: string | null;
@@ -277,6 +279,7 @@ function toStudioBooking(raw: RawStudioBooking): StudioBookingRecord {
     specialRequests: raw.special_requests,
     coverageAreaNotice: raw.coverage_area_notice,
     subtotal: Number(raw.subtotal),
+    travelFee: Number(raw.travel_fee ?? 0),
     totalPrice,
     status: raw.status,
     rejectionReason: raw.rejection_reason,

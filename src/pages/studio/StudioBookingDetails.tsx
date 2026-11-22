@@ -1055,7 +1055,14 @@ export default function StudioBookingDetail() {
                   <span className="text-foreground font-semibold flex items-center gap-2">
                     <Package className="w-4 h-4 text-primary" /> {booking.packageName} (Fixed Package)
                   </span>
-                  <span className="font-bold">₱{booking.subtotal.toLocaleString()}</span>
+                  <span className="font-bold">₱{(booking.subtotal - (booking.travelFee ?? 0) - booking.addOns.reduce((s, a) => s + a.price, 0)).toLocaleString()}</span>
+                </div>
+              )}
+
+              {(booking.travelFee ?? 0) > 0 && (
+                <div className="flex justify-between items-center text-sm pb-4 border-b border-border/50">
+                  <span className="text-foreground font-semibold">Transportation fee</span>
+                  <span className="font-bold">+ ₱{(booking.travelFee ?? 0).toLocaleString()}</span>
                 </div>
               )}
 
