@@ -2,12 +2,15 @@ import { useParams, Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Button } from "@/components/ui/button";
 import { useRole } from "@/contexts/RoleContext";
-import { useBookings, useRequestBookingCancellation, useReportBookingNonCompletion, useDisputeBookingNonCompletion, useRequestBookingReschedule, useRequestBookingModification, useRequestBookingExtension, useRescheduleSlots, useConfirmBookingCompletion } from "@/hooks/useBookings";
+import { useBookings, useRequestBookingCancellation, useReportBookingNonCompletion, useDisputeBookingNonCompletion, useRequestBookingReschedule, useRequestBookingModification, useModifyBooking, useRequestBookingExtension, useRescheduleSlots, useConfirmBookingCompletion } from "@/hooks/useBookings";
 import { usePhotographer } from "@/hooks/usePhotographers";
 import { usePaymentsForBooking } from "@/hooks/useClientPayments";
 import { useMyReviews, useSubmitReview } from "@/hooks/useReviews";
 import { useToast } from "@/hooks/use-toast";
 import toast from "react-hot-toast";
+import { useQueryClient } from "@tanstack/react-query";
+import { bookingService } from "@/services/bookingService";
+import { NoShowCase } from "@/components/booking/NoShowCase";
 import { cn, getInitials, formatGcashRef } from "@/lib/utils";
 import {
   Calendar, Clock, MapPin, ArrowLeft,
@@ -18,6 +21,8 @@ import { FaFacebook as Facebook, FaInstagram as Instagram } from "react-icons/fa
 import { useState, useMemo } from "react";
 import { SlotOfferCard } from "@/components/booking/SlotOfferCard";
 // BUDGETING (disabled for now): import { BudgetRequestPanel } from "@/components/booking/BudgetRequestPanel";
+import ChangeSchedulePicker from "@/components/booking/ChangeSchedulePicker";
+import ChangeLocationFields, { emptyChangeLoc, type ChangeLoc } from "@/components/booking/ChangeLocationFields";
 import { ServiceProgressTracker, SERVICE_PROGRESS_STEPS, getCurrentStepIndex } from "@/components/booking/ServiceProgressTracker";
 
 type RequestType = "reschedule" | "cancel" | "modify" | null;
@@ -99,10 +104,14 @@ export default function BookingDetails() {
   const [showNoShowModal, setShowNoShowModal] = useState(false);
   const [noShowStatement, setNoShowStatement] = useState("");
   const [noShowConfirmed, setNoShowConfirmed] = useState(false);
+  const [noShowFiles, setNoShowFiles] = useState<File[]>([]);
+  const [noShowError, setNoShowError] = useState("");
+  const [isReportingNoShow, setIsReportingNoShow] = useState(false);
+  const queryClient = useQueryClient();
   const rescheduleMutation = useRequestBookingReschedule();
   const modifyMutation = useRequestBookingModification();
-  const extensionMutation = useRequestBookingExtension();
-  const isSubmittingRequest = cancelMutation.isPending || rescheduleMutation.isPending || modifyMutation.isPending;
+  const directModifyMutation = useModifyBooking();  const extensionMutation = useRequestBookingExtension();
+  const isSubmittingRequest = cancelMutation.isPending || rescheduleMutation.isPending || modifyMutation.isPending || directModifyMutation.isPending;
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [reviewRating, setReviewRating] = useState(0);
   const [reviewComment, setReviewComment] = useState("");
@@ -122,6 +131,7 @@ export default function BookingDetails() {
   // extra hours -> Request Additional Coverage, package/add-ons/location type -> cancel and rebook.
   const [modGuestCount, setModGuestCount] = useState("");
   const [modAddress, setModAddress] = useState("");
+  const [modLoc, setModLoc] = useState<ChangeLoc>(emptyChangeLoc);
   const [modNotes, setModNotes] = useState("");
   const [rescheduleDate, setRescheduleDate] = useState("");
   const [rescheduleTime, setRescheduleTime] = useState("");
@@ -145,7 +155,7 @@ export default function BookingDetails() {
   const rescheduleSlotsQuery = useRescheduleSlots(
     booking?.id ? String(booking.id) : undefined,
     rescheduleDate,
-    requestFormType === "reschedule" && requestModalOpen
+    requestFormType === "modify" && requestModalOpen
   );
 
   const modifyBlockedReason = useMemo(() => {
@@ -158,8 +168,8 @@ export default function BookingDetails() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const diffDays = Math.round((eventDay.getTime() - today.getTime()) / 86400000);
-    if (diffDays < 7) {
-      return `Modify and reschedule requests must be made at least 7 days before the event (this one is ${Math.max(diffDays, 0)} day(s) away). For weather or venue problems, use "Postpone" instead.`;
+    if (diffDays < 0) {
+      return "This event date has already passed.";
     }
     return null;
   }, [booking?.date, booking?.serviceStatus]);
@@ -191,6 +201,23 @@ export default function BookingDetails() {
   }
 
   const isCustom = booking.packageType === "custom";
+  // Pending / Waitlisted: details are saved right away, no photographer approval, no reason needed.
+  const isDirectEdit = requestFormType === "modify" && (booking.status === "pending" || booking.status === "waitlisted");
+  // Confirmed bookings with a single schedule can also move date/time (needs the photographer's approval).
+  const showPicker = requestFormType === "modify" && booking.status === "confirmed" && (!booking.schedules || booking.schedules.length <= 1);
+  const bookingLocType = String((booking as any).locationType ?? "").toLowerCase().trim().replace(/[\s_]+/g, "_");
+  const bookedMinutes: number | undefined = (() => {
+    if (!booking.startTime || !booking.endTime) return undefined;
+    const toMin = (t: string) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); };
+    const mins = toMin(booking.endTime) - toMin(booking.startTime);
+    return mins > 0 ? mins : undefined;
+  })();
+  const reasonField = (
+    <div className={cn("col-span-2 space-y-2", isDirectEdit && "hidden")}>
+      <label className="text-xs font-semibold">Reason / Notes{!isDirectEdit && <span className="text-destructive"> *</span>}</label>
+      <textarea required={!isDirectEdit} placeholder="Please explain your request in detail..." value={reason} onChange={(e) => setReason(e.target.value)} className="flex min-h-[64px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none" />
+    </div>
+  );
   // booking.dueNow already IS the remaining balance owed (bookingService maps it
   // straight from raw.remaining_balance) — don't subtract it from subtotal again.
   const remainingBalance = booking.status === "completed" ? 0 : booking.dueNow;
@@ -250,6 +277,7 @@ export default function BookingDetails() {
     setPreferredDate("");
     setModGuestCount("");
     setModAddress("");
+    setModLoc(emptyChangeLoc);
     setModNotes("");
     setRescheduleDate("");
     setRescheduleTime("");
@@ -274,12 +302,30 @@ export default function BookingDetails() {
 
   const handleInitialSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (requestFormType === "modify" && rescheduleDate && !rescheduleTime) {
+      toast({ title: "Pick a start time", description: "Choose one of the available start times for the new date.", variant: "destructive" as never });
+      return;
+    }
     if (requestFormType === "reschedule" && (!rescheduleDate || !rescheduleTime)) {
       toast({ title: "Pick a new date and time", description: "Choose a date, then one of the available start times.", variant: "destructive" as never });
       return;
     }
-    if (requestFormType === "modify" && !modGuestCount.trim() && !modAddress.trim() && !modNotes.trim()) {
+    if (requestFormType === "modify" && (isCustom || !modGuestCount.trim()) && !modAddress.trim() && !modNotes.trim() && !rescheduleDate && !modLoc.provinceId) {
       toast({ title: "Nothing to change", description: "Fill in at least one detail you want to update.", variant: "destructive" as never });
+      return;
+    }
+    if (requestFormType === "modify" && modLoc.provinceId) {
+      if (!modLoc.cityId || !modLoc.barangayId) {
+        toast({ title: "Complete the new venue area", description: "Pick the province, city / municipality and barangay.", variant: "destructive" as never });
+        return;
+      }
+      if (!modAddress.trim()) {
+        toast({ title: "Add the specific address", description: "Enter the street, building or venue name for the new area.", variant: "destructive" as never });
+        return;
+      }
+    }
+    if (requestFormType === "modify" && !isDirectEdit && !reason.trim()) {
+      toast({ title: "Add a reason", description: "Tell the photographer why you want this change.", variant: "destructive" as never });
       return;
     }
     setIsConfirming(true);
@@ -306,14 +352,22 @@ export default function BookingDetails() {
           description: "Your requested date and time was sent to the photographer. They will approve or decline it.",
         });
       } else if (requestFormType === "modify") {
-        const changes: { guest_count?: number; event_address?: string; special_requests?: string } = {};
-        if (modGuestCount.trim() !== "") changes.guest_count = Number(modGuestCount);
+        const changes: { guest_count?: number; event_address?: string; special_requests?: string; event_date?: string; start_time?: string; province_id?: number; city_municipality_id?: number; barangay_id?: number } = {};
+        if (!isCustom && modGuestCount.trim() !== "") changes.guest_count = Number(modGuestCount);
         if (modAddress.trim() !== "") changes.event_address = modAddress.trim();
         if (modNotes.trim() !== "") changes.special_requests = modNotes.trim();
-        await modifyMutation.mutateAsync({ id: booking.id, changes, reason });
+        if (modLoc.provinceId && modLoc.cityId && modLoc.barangayId) {
+          changes.province_id = modLoc.provinceId; changes.city_municipality_id = modLoc.cityId; changes.barangay_id = modLoc.barangayId;
+        }
+        if (rescheduleDate && rescheduleTime) { changes.event_date = rescheduleDate; changes.start_time = rescheduleTime; }
+        if (booking.status === "pending" || booking.status === "waitlisted") {
+          await directModifyMutation.mutateAsync({ id: booking.id, payload: changes });
+        } else {
+          await modifyMutation.mutateAsync({ id: booking.id, changes, reason });
+        }
         toast({
-          title: "Modification requested",
-          description: "Your request was sent to the photographer. They will approve or decline it.",
+          title: booking.status === "confirmed" ? "Change requested" : "Details updated",
+          description: booking.status === "confirmed" ? "Your request was sent to the photographer. They will approve or decline it." : "The photographer will see your latest details.",
         });
       }
       setRequestModalOpen(false);
@@ -337,21 +391,35 @@ export default function BookingDetails() {
         toast({ title: "Couldn't complete booking", description: e?.message ?? "Please try again.", variant: "destructive" as never }),
     });
   };
-  const handleSubmitNoShowReport = () => {
-  reportNonCompletion.mutate(
-    { id: booking.id, reason: "photographer_no_show", notes: noShowStatement.trim() },
-    {
-      onSuccess: () => {
-        setShowNoShowModal(false);
-        setNoShowStatement("");
-        setNoShowConfirmed(false);
-        toast({ title: "Report submitted", description: "Your report was sent to an admin for review. Your booking is not cancelled." });
-      },
-      onError: (e: any) =>
-        toast({ title: "Couldn't submit report", description: e?.message ?? "Please try again.", variant: "destructive" as never }),
+  const handleSubmitNoShowReport = async () => {
+    if (noShowStatement.trim().length < 20) {
+      setNoShowError("Please describe what happened (at least 20 characters).");
+      return;
     }
-  );
-};
+    if (noShowFiles.length === 0) {
+      setNoShowError("Please attach at least one photo, screenshot or PDF as evidence.");
+      return;
+    }
+    if (!noShowConfirmed) {
+      setNoShowError("Please confirm that your report is honest and accurate.");
+      return;
+    }
+    setNoShowError("");
+    setIsReportingNoShow(true);
+    try {
+      await bookingService.reportNonCompletion(booking.id, "photographer_no_show", noShowStatement.trim(), noShowFiles);
+      await queryClient.invalidateQueries();
+      setShowNoShowModal(false);
+      setNoShowStatement("");
+      setNoShowFiles([]);
+      setNoShowConfirmed(false);
+      toast({ title: "Report submitted", description: "Your report was sent to an admin for review. Your booking is not cancelled." });
+    } catch (e: any) {
+      setNoShowError(e?.message ?? "Couldn't submit the report. Please try again.");
+    } finally {
+      setIsReportingNoShow(false);
+    }
+  };
 
   const isToday = (dateString: string) => {
     try {
@@ -412,14 +480,15 @@ export default function BookingDetails() {
       ];
 
   // Only offer actions that are actually available right now.
-  const canShowReschedule = RESCHEDULE_MODIFY_ENABLED && canRescheduleBooking;
+  const canShowReschedule = false; // merged into "Request change"
   const canShowModify = RESCHEDULE_MODIFY_ENABLED && canModifyDetails;
   const canShowExtension = false;
-  const canShowPostpone = !!booking.allowedActions?.can_postpone;
+  const canShowPostpone = false; // merged into "Request change"
   const showNoShow = booking.status === "confirmed" && !noShowAlreadyReported && !serviceTooFarAlong && canReportNoShow;
   const hasAnyAction = canShowReschedule || canShowModify || canShowExtension || canShowPostpone || canRequestCancellation || showNoShow;
   const hasChangeActions = canShowReschedule || canShowModify || canShowExtension || canShowPostpone || (!!modifyBlockedReason && (!canShowReschedule || !canShowModify));
-  const hasDangerActions = canRequestCancellation || showNoShow || (booking.status === "confirmed" && !noShowAlreadyReported && noShowReportExpired);
+  const canReportProblem = booking.status !== "completed";
+  const hasDangerActions = canRequestCancellation || showNoShow || canReportProblem || (booking.status === "confirmed" && !noShowAlreadyReported && noShowReportExpired);
 
   const fallbackName: string = typeof booking?.photographerName === "string" && booking.photographerName.trim() !== ""
     ? booking.photographerName
@@ -501,6 +570,9 @@ export default function BookingDetails() {
         {booking.status !== "cancelled" && booking.cancellationDecision === "rejected" && (
           <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
             Your cancellation request was declined — the booking is still active.
+            {booking.cancellationDeclineReason && (
+              <span className="block mt-1">Reason: “{booking.cancellationDeclineReason}”</span>
+            )}
           </div>
         )}
         {booking.status !== "cancelled" && booking.rescheduleInfo?.decision && (
@@ -530,80 +602,8 @@ export default function BookingDetails() {
           </div>
         )}
 
-                {(booking.nonCompletionReason || booking.nonCompletionState === "overturned") && (
-          <div className="bg-destructive/10 p-4 rounded-2xl border border-destructive/30 space-y-2">
-            <p className="text-sm font-semibold text-destructive">
-              {booking.nonCompletionState === "upheld"
-                ? booking.nonCompletionReason === "photographer_no_show"
-                  ? "Not Completed — No Photographer Show (confirmed by admin)"
-                  : "Not Completed — Client No-Show (confirmed by admin)"
-                                : booking.nonCompletionState === "overturned"
-                ? "No-show report dismissed by admin"
-                : booking.nonCompletionReason === "photographer_no_show"
-                ? "Photographer No-Show Reported — Under Admin Review"
-                : "Client No-Show Reported — Under Admin Review"}
-            </p>
-
-            {booking.nonCompletionState === "open" && booking.nonCompletionReportedBy !== Number(user?.id) && (
-              <>
-                <p className="text-xs text-muted-foreground">
-                  You can dispute this until {booking.nonCompletionDeadline ? new Date(booking.nonCompletionDeadline).toLocaleString() : "the deadline"}.
-                </p>
-                {!showDispute ? (
-                  <Button size="sm" variant="outline" onClick={() => setShowDispute(true)}>Dispute this report</Button>
-                ) : (
-                  <div className="space-y-2">
-                    <textarea
-                      className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm"
-                      rows={3}
-                      placeholder="Explain why this report is incorrect (min 10 characters)"
-                      value={disputeText}
-                      onChange={(e) => setDisputeText(e.target.value)}
-                    />
-                    <Button
-                      size="sm"
-                      disabled={disputeText.trim().length < 10 || disputeNonCompletion.isPending}
-                      onClick={() =>
-                        disputeNonCompletion.mutate(
-                          { id: booking.id, reason: disputeText.trim() },
-                          {
-                            onSuccess: () => {
-                              setShowDispute(false);
-                              setDisputeText("");
-                              toast({ title: "Dispute submitted", description: "An admin will review this case." });
-                            },
-                            onError: (e: any) => toast({ title: "Something went wrong", description: e?.message ?? "Please try again.", variant: "destructive" as never }),
-                          }
-                        )
-                      }
-                    >
-                      {disputeNonCompletion.isPending ? "Submitting…" : "Submit dispute"}
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-
-            {booking.nonCompletionState === "open" && booking.nonCompletionReportedBy === Number(user?.id) && (
-              <p className="text-xs text-muted-foreground">
-                Your report was sent to an admin, who can review it now. The photographer can still send their side until {booking.nonCompletionDeadline ? new Date(booking.nonCompletionDeadline).toLocaleString() : "the deadline"}. Your booking is not cancelled yet. You can leave a review only after the admin confirms the no-show.
-              </p>
-            )}
-            {booking.nonCompletionState === "disputed" && (
-              <p className="text-xs text-muted-foreground">The photographer disputed this report. An admin is reviewing both sides. Your booking stays as it is until the admin decides.</p>
-            )}
-            {booking.nonCompletionState === "upheld" && (
-              <p className="text-xs text-muted-foreground">
-                An admin reviewed this and upheld the report.{booking.nonCompletionAdminNotes ? ` Note: ${booking.nonCompletionAdminNotes}` : ""}
-              </p>
-            )}
-              {booking.nonCompletionState === "awaiting_admin" && (
-              <p className="text-xs text-muted-foreground">An admin is reviewing this report and will make the final decision.</p>
-            )}
-           {booking.nonCompletionState === "overturned" && (
-              <p className="text-xs text-muted-foreground">An admin reviewed this report and dismissed it. The booking continues as normal.</p>
-            )}
-          </div>
+         {(booking.nonCompletionReason || booking.nonCompletionState === "overturned" || booking.nonCompletionState === "inconclusive") && (
+          <NoShowCase booking={booking} viewer="client" />
         )}
 
         {/* Service progress — one tracker, one sentence. No badge or banner repeating the same stage. */}
@@ -759,7 +759,7 @@ export default function BookingDetails() {
                             )}
                             {canShowModify && (
                               <Button onClick={() => handleOpenForm("modify")} variant="outline" className="w-full text-xs font-semibold h-10 gap-1.5">
-                                <Edit3 className="w-3.5 h-3.5" /> Update details
+                                <Edit3 className="w-3.5 h-3.5" /> Request change
                               </Button>
                             )}
                             {canShowExtension && (
@@ -812,6 +812,14 @@ export default function BookingDetails() {
                             )}
                           </div>
                         )}
+                        {canReportProblem && (
+                          <Link
+                            to={`/report-problem?bookingId=${booking.id}`}
+                            className="flex w-full items-center justify-center gap-1.5 h-9 rounded-md text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5" /> Report a problem
+                          </Link>
+                        )}
                         {!showNoShow && booking.status === "confirmed" && !noShowAlreadyReported && noShowReportExpired && (
                           <p className="text-[11px] text-muted-foreground">
                             The window to report a no-show for this booking has ended.
@@ -834,9 +842,19 @@ export default function BookingDetails() {
                 </div>
                 </details>
               ) : (
-                <p className="text-xs text-muted-foreground text-center">
-                  Changes and cancellations are no longer available for this booking.
-                </p>
+                <div className="text-center space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    Changes and cancellations are no longer available for this booking.
+                  </p>
+                  {canReportProblem && (
+                    <Link
+                      to={`/report-problem?bookingId=${booking.id}`}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" /> Something went wrong? Report a problem
+                    </Link>
+                  )}
+                </div>
               )
             )}
           </div>
@@ -1016,25 +1034,30 @@ export default function BookingDetails() {
 
       {requestModalOpen && requestFormType && (
         <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-card w-full max-w-md rounded-2xl border border-border card-shadow p-6 relative animate-in fade-in zoom-in-95 duration-200">
+          <div className={cn("bg-card w-full rounded-2xl border border-border card-shadow relative animate-in fade-in zoom-in-95 duration-200", isConfirming ? "max-w-md" : showPicker ? "max-w-5xl" : "max-w-2xl")}>
             <button
+              type="button"
+              aria-label="Close"
               onClick={() => { setRequestModalOpen(false); setRequestFormType(null); setIsConfirming(false); }}
-              className="absolute top-4 right-4 text-muted-foreground hover:text-foreground"
+              className="absolute top-3 right-3 z-10 rounded-full p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
               disabled={isSubmittingRequest}
             >
               <X className="w-5 h-5" />
             </button>
 
+            <div className="p-6 max-lg:max-h-[calc(100vh-2rem)] max-lg:overflow-y-auto">
             {isConfirming ? (
               <div className="animate-in fade-in slide-in-from-right-4 duration-300">
                 <h2 className="text-xl font-heading font-bold mb-2">Confirm Request</h2>
                 <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
                   {requestFormType === "cancel" && cancelsImmediately
                     ? "Are you sure you want to cancel this booking? This cannot be undone."
-                    : `Are you sure you want to submit this ${requestFormType === "cancel" ? "cancellation" : requestFormType} request?`}
+                    : isDirectEdit
+                    ? "Are you sure you want to save these changes? "
+                    : `Are you sure you want to submit this ${requestFormType === "cancel" ? "cancellation" : requestFormType === "modify" ? "change" : requestFormType} request? `}
                   {requestFormType === "cancel" && cancelsImmediately
                     ? "No payment has been made yet, so it is cancelled right away and the photographer is notified."
-                    : "The photographer will be notified. Nothing changes until they approve or decline your request."}
+                    : (requestFormType === "modify" && (booking.status === "pending" || booking.status === "waitlisted")) ? "Your details are updated right away and the photographer sees the latest version." : "The photographer will be notified. Nothing changes until they approve or decline your request."}
                 </p>
                 <div className="mt-6 pt-4 border-t border-border flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setIsConfirming(false)} disabled={isSubmittingRequest}>Back</Button>
@@ -1045,16 +1068,16 @@ export default function BookingDetails() {
               </div>
             ) : (
               <form onSubmit={handleInitialSubmit} className="animate-in fade-in slide-in-from-right-4 duration-300">
-                <div className="mb-6">
-                  <h2 className="text-xl font-heading font-bold capitalize">Request {requestFormType}</h2>
+                <div className="mb-4">
+                  <h2 className="text-xl font-heading font-bold capitalize pr-8">{isDirectEdit ? "Edit details" : <>Request {requestFormType === "modify" ? "change" : requestFormType}</>}</h2>
                   <p className="text-xs text-muted-foreground mt-1">
                     {isCustom ? "Customized Package" : "Standard Package"} &bull; Booking ID: {booking.id}
                   </p>
                 </div>
 
-                <div className="space-y-4">
+                <div className={cn("grid gap-y-3", showPicker ? "grid-cols-1 gap-x-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" : "grid-cols-2 gap-x-4")}>
                   {requestFormType === "reschedule" && (
-                    <div className="space-y-3">
+                    <div className="col-span-2 space-y-3">
                       <p className="text-[11px] text-muted-foreground bg-muted p-3 rounded-lg leading-relaxed">
                         Current schedule: <strong>{booking.date}</strong> at <strong>{formatTime(booking.startTime)}</strong>. Pick a new date, then one of the start times the photographer is actually free. The photographer must approve the change.
                       </p>
@@ -1103,55 +1126,77 @@ export default function BookingDetails() {
                     </div>
                   )}
 
+                  {requestFormType === "modify" && showPicker && (
+                    <div className="min-w-0 space-y-3">
+                      <ChangeSchedulePicker
+                        bookingId={String(booking.id)}
+                        photographerId={booking.photographerId ? String(booking.photographerId) : undefined}
+                        packageId={isCustom ? undefined : ((booking as any).packageId ?? (booking as any).package_id ?? undefined)}
+                        durationMinutes={bookedMinutes}
+                        currentDate={booking.date}
+                        currentTime={booking.startTime}
+                        date={rescheduleDate}
+                        time={rescheduleTime}
+                        onDate={(ymd) => { setRescheduleDate(ymd); setRescheduleTime(""); }}
+                        onTime={setRescheduleTime}
+                      />
+                      {reasonField}
+                    </div>
+                  )}
+
                   {requestFormType === "modify" && (
-                    <div className="space-y-3">
-                      <p className="text-[11px] text-muted-foreground bg-muted p-3 rounded-lg leading-relaxed">
-                        You can ask to update the <strong>venue address</strong>, <strong>guest count</strong> or <strong>special requests</strong>. Leave a field empty to keep it as it is.
-                        To change the date or time use <strong>Reschedule</strong>; for extra hours use <strong>Request Additional Coverage</strong>;
-                        to change the package, add-ons or location type, cancel and book again.
+                    <div className={cn("grid grid-cols-2 gap-x-4 gap-y-3 content-start min-w-0", !showPicker && "col-span-2")}>
+                      <p className="col-span-2 text-[11px] text-muted-foreground bg-muted px-3 py-2 rounded-lg leading-snug">
+                        You can ask to update the <strong>venue</strong>{isCustom ? " or " : ", "}{!isCustom && <><strong>guest count</strong> or </>}<strong>special requests</strong>. Leave a field empty to keep it as it is.{" "}
+                        {isDirectEdit
+                          ? "Your changes are saved right away. To change the date or start time, cancel and book again."
+                          : "You can also move the date and time to one of the photographer's open start times."}{" "}
+                        For a different package, add-ons or location type, cancel and book again.
                       </p>
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold">Venue / event address</label>
-                        <input
-                          value={modAddress} onChange={(e) => setModAddress(e.target.value)} placeholder={booking.eventLocation || "New address"}
-                          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
-                        />
-                      </div>
-                      <div className="space-y-2">
+                      <ChangeLocationFields
+                        coverage={(photographer as any)?.coverageArea}
+                        locationType={bookingLocType === "studio" && booking.eventLocation ? "" : bookingLocType}
+                        currentLocation={booking.eventLocation}
+                        address={modAddress}
+                        onAddress={setModAddress}
+                        loc={modLoc}
+                        onLoc={setModLoc}
+                      />
+                      <div className="col-span-2 space-y-1.5">
                         <label className="text-xs font-semibold">Guest count</label>
+                        {isCustom && <p className="text-[11px] text-muted-foreground">Can't be changed on a customized package because it would change the price.</p>}
                         <input
                           type="number" min={1} value={modGuestCount} onChange={(e) => setModGuestCount(e.target.value)} placeholder={booking.guestCount || "New guest count"}
-                          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
+                          disabled={isCustom}
+                          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
                         />
                       </div>
-                      <div className="space-y-2">
+                      <div className="col-span-2 space-y-1.5">
                         <label className="text-xs font-semibold">Special requests / notes</label>
                         <textarea
                           value={modNotes} onChange={(e) => setModNotes(e.target.value)} placeholder="Anything the photographer should know"
-                          className="flex min-h-[70px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
+                          className="flex min-h-[56px] resize-none w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
                         />
                       </div>
                     </div>
                   )}
 
-                  <div className="space-y-2">
-                    <label className="text-xs font-semibold">Reason / Notes</label>
-                    <textarea required placeholder="Please explain your request in detail..." value={reason} onChange={(e) => setReason(e.target.value)} className="flex min-h-[100px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none" />
-                  </div>
+                  {!(requestFormType === "modify" && showPicker) && reasonField}
 
                   {requestFormType === "cancel" && (
-                    <p className="text-[10px] text-muted-foreground bg-muted p-3 rounded-lg leading-relaxed">
+                    <p className="col-span-2 text-[10px] text-muted-foreground bg-muted p-3 rounded-lg leading-relaxed">
                       By submitting a cancellation request, you must provide a valid reason. You understand that your deposit may be non-refundable according to the studio's cancellation policy.
                     </p>
                   )}
                 </div>
 
-                <div className="mt-6 pt-4 border-t border-border flex justify-end gap-2">
+                <div className="mt-4 pt-4 border-t border-border flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => { setRequestModalOpen(false); setRequestFormType(null); }}>Close</Button>
-                  <Button type="submit" variant={requestFormType === 'cancel' ? 'destructive' : 'default'}>{requestFormType === 'cancel' ? (cancelsImmediately ? 'Cancel Booking' : 'Request Cancellation') : 'Submit Request'}</Button>
+                  <Button type="submit" variant={requestFormType === 'cancel' ? 'destructive' : 'default'}>{requestFormType === 'cancel' ? (cancelsImmediately ? 'Cancel Booking' : 'Request Cancellation') : isDirectEdit ? 'Save changes' : 'Submit Request'}</Button>
                 </div>
               </form>
             )}
+            </div>
           </div>
         </div>
       )}
