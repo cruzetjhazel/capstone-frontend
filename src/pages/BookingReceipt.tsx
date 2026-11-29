@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { CheckCircle2, ArrowRight, Camera, FileDown, AlertCircle } from "lucide-react";
+import { CheckCircle2, ArrowLeft, Camera, FileDown, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useBooking } from "@/hooks/useBookings";
 import { usePaymentsForBooking } from "@/hooks/useClientPayments";
@@ -336,10 +336,14 @@ export default function BookingReceipt() {
             </Button>
 
             <Button
-              onClick={() => navigate("/dashboard")}
+              onClick={() =>
+                window.history.length > 1
+                  ? navigate(-1)
+                  : navigate(`/booking/${booking.id}/details`)
+              }
               className="w-full h-12 text-sm font-semibold justify-center gap-2 rounded-xl mt-2 shadow-sm"
             >
-              Return to Dashboard <ArrowRight className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4" /> Back to Booking Details
             </Button>
           </div>
 

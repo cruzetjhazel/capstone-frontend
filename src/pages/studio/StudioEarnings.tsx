@@ -65,6 +65,7 @@ export default function StudioEarnings() {
   const [bookingError, setBookingError] = useState<string | null>(null);
 
   const [reviewNotes, setReviewNotes] = useState("");
+  const [confirmAction, setConfirmAction] = useState<"verify" | "reject" | null>(null);
   const [isSubmittingReview, setIsSubmittingReview] = useState<"verify" | "reject" | null>(null);
 
   const [isOnsiteModalOpen, setIsOnsiteModalOpen] = useState(false);
@@ -574,7 +575,13 @@ export default function StudioEarnings() {
                       <Button
                         variant="outline"
                         className="flex-1 border-destructive/30 text-destructive hover:bg-destructive/10"
-                        onClick={handleReject}
+                        onClick={() => {
+                          if (reviewNotes.trim() === "") {
+                            toast.error("Please add a reason before rejecting.");
+                            return;
+                          }
+                          setConfirmAction("reject");
+                        }}
                         disabled={isSubmittingReview !== null}
                       >
                         {isSubmittingReview === "reject" ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <XCircle className="w-4 h-4 mr-2" />}
@@ -582,7 +589,7 @@ export default function StudioEarnings() {
                       </Button>
                       <Button
                         className="flex-1"
-                        onClick={handleVerify}
+                        onClick={() => setConfirmAction("verify")}
                         disabled={isSubmittingReview !== null}
                       >
                         {isSubmittingReview === "verify" ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <CheckCircle className="w-4 h-4 mr-2" />}
@@ -606,6 +613,43 @@ export default function StudioEarnings() {
                   </Button>
                 )}
                 <Button variant="outline" onClick={closeDetails}>Close</Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* OVERLAY: Confirm Verify / Reject */}
+        {confirmAction && selectedPayment && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+            <div className="bg-card w-full max-w-sm p-6 rounded-xl shadow-2xl border border-border/50 flex flex-col text-center space-y-4">
+              <div className={cn("mx-auto w-12 h-12 rounded-full flex items-center justify-center mb-1", confirmAction === "verify" ? "bg-success/10" : "bg-destructive/10")}>
+                {confirmAction === "verify"
+                  ? <CheckCircle className="w-6 h-6 text-success" />
+                  : <XCircle className="w-6 h-6 text-destructive" />}
+              </div>
+              <h3 className="text-lg font-bold font-heading">
+                {confirmAction === "verify" ? "Verify this payment?" : "Reject this payment?"}
+              </h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                {confirmAction === "verify"
+                  ? <>Confirm that you received <span className="font-bold text-foreground">{money(selectedPayment.amount)}</span>{selectedPayment.referenceNumber && <> with reference <span className="font-mono text-foreground">{selectedPayment.referenceNumber}</span></>}. The booking will be confirmed.</>
+                  : <>The client will be told this payment was rejected{selectedPayment.referenceNumber && <> (ref. <span className="font-mono text-foreground">{selectedPayment.referenceNumber}</span>)</>} and can resubmit.</>}
+              </p>
+              <div className="flex items-center gap-3 w-full mt-2">
+                <Button variant="outline" className="flex-1" onClick={() => setConfirmAction(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  className={cn("flex-1", confirmAction === "reject" && "bg-destructive text-white hover:bg-destructive/90")}
+                  onClick={() => {
+                    const action = confirmAction;
+                    setConfirmAction(null);
+                    if (action === "verify") handleVerify();
+                    else handleReject();
+                  }}
+                >
+                  {confirmAction === "verify" ? "Yes, Verify" : "Yes, Reject"}
+                </Button>
               </div>
             </div>
           </div>

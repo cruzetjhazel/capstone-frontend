@@ -1,9 +1,9 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useActivityLogs } from "@/hooks/useActivityLogs";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import {
   Search, Calendar, PhilippinePeso, Package, Download,
-  Users, CheckCircle, X, HelpCircle
+  Users, CheckCircle, X, HelpCircle, ChevronLeft, ChevronRight
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -43,6 +43,13 @@ export default function ActivityLogs() {
       return matchesSearch && matchesCategory && matchesDate;
     });
   }, [logs, searchQuery, categoryFilter, dateFilter]);
+
+  const PAGE_SIZE = 10;
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [searchQuery, dateFilter, categoryFilter]);
+  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pagedLogs = filteredLogs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   const handleExportConfirm = () => {
     setIsExportModalOpen(false);
@@ -184,7 +191,7 @@ export default function ActivityLogs() {
             <div className="divide-y divide-border">
 
               {filteredLogs.length > 0 ? (
-                filteredLogs.map((log) => (
+                pagedLogs.map((log) => (
                   <div key={log.id} className="p-4 flex items-start gap-4 hover:bg-muted/30 transition-colors">
                     {renderIcon(log.category)}
                     <div className="flex-1">
@@ -213,6 +220,23 @@ export default function ActivityLogs() {
               )}
 
             </div>
+
+            {filteredLogs.length > PAGE_SIZE && (
+              <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-border bg-muted/20">
+                <p className="text-xs text-muted-foreground">
+                  Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredLogs.length)} of {filteredLogs.length}
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" size="sm" className="h-8 text-xs gap-1" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>
+                    <ChevronLeft className="w-3.5 h-3.5" /> Previous
+                  </Button>
+                  <span className="text-xs text-muted-foreground px-1">Page {currentPage} of {totalPages}</span>
+                  <Button variant="outline" size="sm" className="h-8 text-xs gap-1" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)}>
+                    Next <ChevronRight className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
