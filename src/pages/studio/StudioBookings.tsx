@@ -487,6 +487,21 @@ export default function StudioBookings() {
         <div className="space-y-3">
           {visible.map((b) => {
             const holdExpired = b.status === "pending" && isPendingHoldExpired(b);
+            const holderCandidate = b.status === "waitlisted" && b.supersededByBookingId
+              ? bookings.find((x) => x.id === b.supersededByBookingId)
+              : undefined;
+            // Only a request that still holds the schedule is "in front". Once it is declined,
+            // cancelled or expired, the waitlist offer flow takes over (PromoteNextWaitlistedAction).
+            const holder = holderCandidate && ["pending", "confirmed", "waitlisted"].includes(holderCandidate.status)
+              ? holderCandidate
+              : undefined;
+            // Same order the backend uses to pick who is offered the slot: oldest first.
+            const waitQueue = holder
+              ? bookings
+                  .filter((x) => x.status === "waitlisted" && x.supersededByBookingId === b.supersededByBookingId)
+                  .sort((x, y) => new Date(x.createdAt).getTime() - new Date(y.createdAt).getTime() || Number(x.id) - Number(y.id))
+              : [];
+            const queuePos = waitQueue.findIndex((x) => x.id === b.id) + 1;
             const showTracker = (b.status === "confirmed" || b.status === "completed") && !b.hasActiveCancellationRequest;
             const isPaymentSatisfied = b.paymentStatus === "partially_paid" || b.paymentStatus === "fully_paid";
             const displayStage = (b.serviceStatus ?? trackingStages[0].id) as TrackingStage;
@@ -593,10 +608,39 @@ export default function StudioBookings() {
                   </div>
                 )}
 
-                {b.status === "waitlisted" && b.paymentStatus !== "pending_verification" && (
+                {b.status === "waitlisted" && holder && (
+                  <div className="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/10 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
+                      In front of this request
+                    </p>
+                    <div className="mt-2 flex items-center justify-between gap-3 rounded-md border border-border/60 bg-card p-2.5">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium truncate">{holder.clientName}</p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {holder.packageName} · {holder.date} · {holder.startTime}{holder.endTime ? `–${holder.endTime}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <StatusBadge status={holder.status as any} />
+                        <span className="text-xs text-muted-foreground">
+                          {holder.paymentStatus === "partially_paid" || holder.paymentStatus === "fully_paid" ? "Paid" : "Unpaid"}
+                        </span>
+                        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => navigate(`/studio/bookings/${holder.id}`)}>
+                          View
+                        </Button>
+                      </div>
+                    </div>
+                    <p className="mt-2 text-xs text-amber-900 dark:text-amber-400">
+                      {queuePos > 0 && <>Waitlist position <span className="font-semibold">#{queuePos} of {waitQueue.length}</span>. </>}
+                      If the request in front is declined or cancelled, the oldest waiting request is offered the time.
+                    </p>
+                  </div>
+                )}
+
+                {b.status === "waitlisted" && !holder && b.paymentStatus !== "pending_verification" && (
                   <div className="flex items-center gap-2 p-2.5 mt-3 rounded-lg bg-amber-500/10 border border-amber-500/20">
                     <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <p className="text-xs text-amber-900 dark:text-amber-400">Waitlisted — another paid booking holds this schedule. If that booking is cancelled, the slot is offered automatically to the oldest waitlisted client.</p>
+                    <p className="text-xs text-amber-900 dark:text-amber-400">Waitlisted — another request already holds this schedule. If that request is declined or cancelled, the slot is offered automatically to the oldest waitlisted client.</p>
                   </div>
                 )}
 

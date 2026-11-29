@@ -103,6 +103,7 @@ type RawStudioBooking = {
   service_status: string | null;
   service_status_updated_at: string | null;
   created_at: string;
+  superseded_by_booking_id?: number | null;
   extension_eligible: boolean;
   completion_blocked_until?: string | null;
   has_pending_extension: boolean;
@@ -252,6 +253,7 @@ export interface StudioBookingRecord {
     components: { type: string; label: string; price: number }[];
   };
   createdAt: string;
+  supersededByBookingId: string | null;
   holdExpiresAt: string | null;
   extensionEligible: boolean;
   completionBlockedUntil: string | null;
@@ -337,6 +339,7 @@ function toStudioBooking(raw: RawStudioBooking): StudioBookingRecord {
         }
       : undefined,
     createdAt: raw.created_at,
+    supersededByBookingId: raw.superseded_by_booking_id != null ? String(raw.superseded_by_booking_id) : null,    createdAt: raw.created_at,
     holdExpiresAt: raw.hold_expires_at,
     extensionEligible: raw.extension_eligible,
     completionBlockedUntil: raw.completion_blocked_until ?? null,
