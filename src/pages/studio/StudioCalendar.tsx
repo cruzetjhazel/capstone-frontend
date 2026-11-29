@@ -5,7 +5,7 @@ import {
   Ban, Camera, Hourglass, ChevronLeft, ChevronRight,
   Calendar as CalendarIcon, Check, AlertTriangle,
   Clock, ExternalLink, X, MapPin, User, FileText, Loader2,
-  Search, Repeat, CalendarDays, Plus, Trash2
+  Search, Repeat, CalendarDays, Plus, Trash2, CalendarPlus
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
@@ -19,6 +19,7 @@ import {
   useBookingHours, useCreateBookingHour, useDeleteBookingHour, useUpdateSlotInterval, useSlotInterval,
 } from "@/hooks/useBookingHours";
 import { useAvailabilityWindows } from "@/hooks/useAvailabilityWindows";
+import ManualBookingDialog from "@/components/photographer/ManualBookingDialog";
 
 const BOOKING_HOUR_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const SLOT_INTERVAL_OPTIONS = [30, 45, 60];
@@ -162,6 +163,7 @@ export default function StudioCalendar() {
   const [selectedDateStr, setSelectedDateStr] = useState<string>(todayStr());
 
   const [isBlocking, setIsBlocking] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
   const [isConfirmingBlock, setIsConfirmingBlock] = useState(false);
   const [isConfirmingUnblock, setIsConfirmingUnblock] = useState(false);
   const [blockToRemove, setBlockToRemove] = useState<any | null>(null);
@@ -758,6 +760,15 @@ export default function StudioCalendar() {
                 </div>
               )}
 
+              {/* 3b. MANUAL BOOKING BUTTON — same dialog as Bookings / Clients (CRM) pages */}
+              {!isBlocking && !isPastSelected && (
+                <div className={dayBlocks.some(isFullDayBlock) ? "pt-2" : ""}>
+                  <Button size="sm" variant="outline" className="w-full gap-1" onClick={() => setManualOpen(true)}>
+                    <CalendarPlus className="w-4 h-4" /> Manual Booking
+                  </Button>
+                </div>
+              )}
+
               {/* 4. EMPTY STATE */}
               {scheduledEvents.length === 0 && dayBlocks.length === 0 && !isBlocking && (
                 <div className="text-center pb-2">
@@ -1204,6 +1215,8 @@ export default function StudioCalendar() {
           </div>
         </div>
       )}
+
+      <ManualBookingDialog open={manualOpen} onClose={() => setManualOpen(false)} />
     </DashboardLayout>
   );
 }
