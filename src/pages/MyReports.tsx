@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 import { useRole } from "@/contexts/RoleContext";
 import { reportService, getApiErrorMessage, type Report } from "@/services/reportService";
 import { ReportingNav, getReportRoute } from "@/components/reporting/ReportingNav";
@@ -17,9 +18,10 @@ import {
 } from "lucide-react";
 
 const STATUS_CONFIG = {
-  pending: { label: "Pending Review", color: "text-amber-600 bg-amber-500/10 border-amber-500/20", icon: Clock },
-  reviewing: { label: "Under Review", color: "text-blue-600 bg-blue-500/10 border-blue-500/20", icon: Search },
-  resolved: { label: "Resolved", color: "text-emerald-600 bg-emerald-500/10 border-emerald-500/20", icon: CheckCircle2 },
+  submitted: { label: "Submitted", color: "text-amber-600 bg-amber-500/10 border-amber-500/20", icon: Clock },
+  under_review: { label: "Under Review", color: "text-blue-600 bg-blue-500/10 border-blue-500/20", icon: Search },
+  upheld: { label: "Upheld", color: "text-emerald-600 bg-emerald-500/10 border-emerald-500/20", icon: CheckCircle2 },
+  dismissed: { label: "Dismissed", color: "text-slate-600 bg-slate-500/10 border-slate-500/20", icon: AlertCircle },
   closed: { label: "Closed", color: "text-muted-foreground bg-muted border-border/50", icon: AlertCircle },
 };
 
@@ -32,9 +34,10 @@ const getStatusConfig = (status: string) =>
 
 const STATUS_TABS: { value: string; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "pending", label: "Pending" },
-  { value: "reviewing", label: "Under Review" },
-  { value: "resolved", label: "Resolved" },
+  { value: "submitted", label: "Submitted" },
+  { value: "under_review", label: "Under Review" },
+  { value: "upheld", label: "Upheld" },
+  { value: "dismissed", label: "Dismissed" },
   { value: "closed", label: "Closed" },
 ];
 
@@ -51,7 +54,34 @@ export default function MyReports() {
   const [reports, setReports] = useState<Report[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [responseText, setResponseText] = useState("");
+  const [isSendingResponse, setIsSendingResponse] = useState(false);
 
+  // Start with an empty response box whenever a different report is opened.
+  useEffect(() => {
+    setResponseText("");
+  }, [selectedReport?.rawId]);
+
+  const sendResponse = async () => {
+    if (!selectedReport) return;
+    if (responseText.trim().length < 10) {
+      toast.error("Please write at least 10 characters.");
+      return;
+    }
+    setIsSendingResponse(true);
+    try {
+      const updated = await reportService.respond(role, selectedReport.rawId, responseText.trim());
+      setReports((prev) => prev.map((r) => (r.rawId === updated.rawId ? updated : r)));
+      setSelectedReport(updated);
+      setResponseText("");
+      toast.success("Your response was sent.");
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Couldn't send your response."));
+    } finally {
+      setIsSendingResponse(false);
+    }
+  };
+  
   useEffect(() => {
     let cancelled = false;
 
@@ -104,7 +134,7 @@ export default function MyReports() {
               My Reports
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Track your submitted reports and their resolution progress.
+              Track the reports you filed and the reports filed about you.
             </p>
           </div>
 
@@ -206,6 +236,11 @@ export default function MyReports() {
                   <div className="flex-1 space-y-1.5">
                     <div className="flex items-center gap-3 flex-wrap">
                       <span className="font-mono font-bold text-primary text-sm">{report.id}</span>
+                      {!report.isReporter && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border border-amber-500/30 bg-amber-500/10 text-amber-600">
+                          About you
+                        </span>
+                      )}
                       <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border flex items-center gap-1 ${statusCfg.color}`}>
                         <StatusIcon className="w-3 h-3" />
                         {statusCfg.label}
@@ -275,6 +310,54 @@ export default function MyReports() {
                 </div>
               </div>
 
+              {/* The other side's response */}
+              {!(selectedReport.isReporter && selectedReport.responseDeadline === null) && (
+                <div className="space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    {selectedReport.isReporter ? "Response from the reported party" : "Your response"}
+                  </h4>
+                  {selectedReport.response ? (
+                    <div className="bg-muted/30 rounded-2xl p-4 border border-border/50 space-y-1">
+                      <p className="text-[11px] text-muted-foreground font-mono">{selectedReport.respondedAt}</p>
+                      <p className="text-xs leading-relaxed text-foreground">{selectedReport.response}</p>
+                    </div>
+                  ) : selectedReport.canRespond ? (
+                    <div className="space-y-2">
+                      <p className="text-xs text-muted-foreground">
+                        Sending a response is optional. You can respond until{" "}
+                        {selectedReport.responseDeadline ? new Date(selectedReport.responseDeadline).toLocaleString() : "the deadline"}.
+                        An administrator decides after you respond or when this time ends.
+                      </p>
+                      <textarea
+                        value={responseText}
+                        onChange={(e) => setResponseText(e.target.value)}
+                        rows={4}
+                        maxLength={2000}
+                        placeholder="Tell your side of what happened (at least 10 characters)"
+                        className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      />
+                      <div className="flex justify-end">
+                        <Button size="sm" onClick={sendResponse} disabled={isSendingResponse} className="gap-2 rounded-xl">
+                          {isSendingResponse && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Send response
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground bg-muted/30 rounded-xl p-3 border border-border/50">
+                      {selectedReport.isReporter && selectedReport.hasResponse
+                        ? "The reported party has responded. The administrator will review it together with your report."
+                        : selectedReport.isReporter
+                        ? (selectedReport.status === "submitted" || selectedReport.status === "under_review") &&
+                          selectedReport.responseDeadline &&
+                          new Date(selectedReport.responseDeadline) > new Date()
+                          ? `The reported party can respond until ${new Date(selectedReport.responseDeadline).toLocaleString()}.`
+                          : "No response was sent. The administrator decides with the information available."
+                        : "The response period has ended or the report is closed."}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Administrator Status Timeline */}
               <div className="space-y-3">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Case Timeline</h4>
@@ -285,7 +368,11 @@ export default function MyReports() {
                     <div className="absolute w-3 h-3 bg-muted border-2 border-primary rounded-full -left-[7px] top-1" />
                     <p className="text-[11px] text-muted-foreground font-mono">{selectedReport.date}</p>
                     <p className="text-xs font-bold text-foreground mt-0.5">Report Received</p>
-                    <p className="text-xs text-muted-foreground mt-1">Your report was created and assigned to the Trust & Safety review queue.</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {selectedReport.isReporter
+                        ? "Your report was received and is waiting for an administrator."
+                        : "A report was filed about you. You can send your side below."}
+                    </p>
                   </div>
 
                   {/* Dynamic Admin Updates */}
@@ -301,10 +388,10 @@ export default function MyReports() {
                   ))}
 
                   {/* Resolution Node */}
-                  {selectedReport.status === "resolved" && (
+                  {["upheld", "dismissed", "closed"].includes(selectedReport.status) && (
                     <div className="relative pl-6">
                       <div className="absolute w-3 h-3 bg-emerald-500 border-2 border-background rounded-full -left-[7px] top-1" />
-                      <p className="text-xs font-bold text-emerald-600">Case Resolved</p>
+                      <p className="text-xs font-bold text-emerald-600">{selectedReport.status === "upheld" ? "Report Upheld" : selectedReport.status === "dismissed" ? "Report Dismissed" : "Case Closed"}</p>
                       <p className="text-xs text-muted-foreground mt-0.5">This report has been closed by platform administration.</p>
                     </div>
                   )}

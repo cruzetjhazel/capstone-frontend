@@ -89,7 +89,7 @@ export function useRequestBookingReschedule() {
 export function useRequestBookingModification() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, changes, reason }: { id: string; changes: { guest_count?: number; event_address?: string; special_requests?: string }; reason: string }) =>
+    mutationFn: ({ id, changes, reason }: { id: string; changes: { guest_count?: number; event_address?: string; special_requests?: string; event_date?: string; start_time?: string }; reason: string }) =>
       bookingService.requestModification(id, changes, reason),
     onSuccess: (_, { id }) => {
       qc.invalidateQueries({ queryKey: ["booking", id] });
@@ -128,6 +128,17 @@ export function useConfirmBookingCompletion() {
       qc.invalidateQueries({ queryKey: ["booking", id] });
       qc.invalidateQueries({ queryKey: ["bookings"] });
       qc.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+}
+export function useModifyBooking() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: { event_address?: string; guest_count?: number; special_requests?: string } }) =>
+      bookingService.modify(id, payload),
+    onSuccess: (_, { id }) => {
+      qc.invalidateQueries({ queryKey: ["booking", id] });
+      qc.invalidateQueries({ queryKey: ["bookings"] });
     },
   });
 }

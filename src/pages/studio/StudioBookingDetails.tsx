@@ -3,6 +3,7 @@ import { DashboardLayout } from "@/components/DashboardLayout";
 import { Button } from "@/components/ui/button";
 import { BookingTracker } from "@/components/BookingTracker";
 import { trackingStages, type TrackingStage } from "@/data/photographers";
+import { NoShowCase } from "@/components/booking/NoShowCase";
 
 // Mirrors backend UpdateServiceTrackerStatusAction::ALLOWED_TRANSITIONS.
 // The manual tracker can only move one step forward, and only from this
@@ -39,12 +40,11 @@ import {
   useCancelBookingAsPhotographer,
   useUpdateServiceTracker,
   useConfirmShoot,
-  useMarkServiceCompleted,
   useRecordOnsitePayment,
   useAccommodationCandidates,
   useAccommodateBooking,
   usePhotographerBookings,
-  useReportClientNoShow,
+
   useDisputeStudioNonCompletion,
 } from "@/hooks/usePhotographerBookings";
 import { usePayments, useVerifyPayment, useRejectPayment } from "@/hooks/usePayments";
@@ -78,7 +78,6 @@ export default function StudioBookingDetail() {
     const [h, m] = t.split(":").map(Number);
     return h * 60 + (m || 0);
   };
-  const isPaidBooking = (o: StudioBookingRecord) => o.paymentStatus === "partially_paid" || o.paymentStatus === "fully_paid";
   const overlapsThis = (o: StudioBookingRecord) => {
     if (!booking || o.date !== booking.date) return false;
     const aS = toMin(booking.startTime);
@@ -89,8 +88,8 @@ export default function StudioBookingDetail() {
     return aS < bE && bS < aE;
   };
   const rivals = booking ? allBookings.filter((o) => String(o.id) !== String(booking.id) && overlapsThis(o)) : [];
-  const paidHolder = rivals.some((o) => o.status === "confirmed" && isPaidBooking(o));
-  const rivalsAccepted = rivals.filter((o) => o.status === "confirmed" && !isPaidBooking(o));
+  // Any Confirmed booking (paid or not) already holds this time.
+  const holderExists = rivals.some((o) => o.status === "confirmed");
   const rivalsPaymentSubmitted = rivals.filter(
     (o) => (o.status === "confirmed" || o.status === "waitlisted") && o.paymentStatus === "pending_verification"
   );
@@ -113,18 +112,16 @@ export default function StudioBookingDetail() {
   const cancelBookingMutation = useCancelBookingAsPhotographer();
   const trackerMutation = useUpdateServiceTracker();
   const confirmShootMutation = useConfirmShoot();
-  const completeMutation = useMarkServiceCompleted();
-  const reportNoShowMutation = useReportClientNoShow();
+  
   const disputeMutation = useDisputeStudioNonCompletion();
-  const [disputeText, setDisputeText] = useState("");
-  const [showDispute, setShowDispute] = useState(false);
-  const [showNoShowConfirm, setShowNoShowConfirm] = useState(false);
   const onsitePaymentMutation = useRecordOnsitePayment();
   const accommodateMutation = useAccommodateBooking();
 
   const [activeModal, setActiveModal] = useState<"accept" | "reject" | "record_onsite" | "approve_cancel" | "reject_cancel" | "approve_reschedule" | "reject_reschedule" | "approve_modification" | "reject_modification" | "cancel_booking" | "review_payment" | "accommodate" | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [cancelReason, setCancelReason] = useState("");
+    const [declineCancelReason, setDeclineCancelReason] = useState("");
+  const [declineCancelError, setDeclineCancelError] = useState(false);
   const [onsitePaymentInput, setOnsitePaymentInput] = useState<number>(0);
   const [pendingTrackerStage, setPendingTrackerStage] = useState<TrackingStage | null>(null);
   const [paymentActionNotes, setPaymentActionNotes] = useState("");
@@ -135,14 +132,14 @@ export default function StudioBookingDetail() {
   // booking's payment was confirmed first (see backend
   // SlotConflictService). Empty for any booking that was never paid, or
   // that had no rival requests.
-  const candidatesQuery = useAccommodationCandidates(booking?.id, booking?.status === "cancelled");
+  const candidatesQuery = useAccommodationCandidates(booking?.id, false);
   const candidates = candidatesQuery.data ?? [];
 
   const paymentsQuery = usePayments();
   const verifyPaymentMutation = useVerifyPayment();
   const rejectPaymentMutation = useRejectPayment();
 
-  const isMutating = acceptMutation.isPending || rejectMutation.isPending || approveCancelMutation.isPending || rejectCancelMutation.isPending || approveRescheduleMutation.isPending || rejectRescheduleMutation.isPending || onsitePaymentMutation.isPending || trackerMutation.isPending || completeMutation.isPending || confirmShootMutation.isPending;
+  const isMutating = acceptMutation.isPending || rejectMutation.isPending || approveCancelMutation.isPending || rejectCancelMutation.isPending || approveRescheduleMutation.isPending || rejectRescheduleMutation.isPending || onsitePaymentMutation.isPending || trackerMutation.isPending || confirmShootMutation.isPending;
   const isPaymentActionMutating = verifyPaymentMutation.isPending || rejectPaymentMutation.isPending;
   const isRequestMutating = approveModificationMutation.isPending || rejectModificationMutation.isPending || cancelBookingMutation.isPending;
 
@@ -226,7 +223,7 @@ export default function StudioBookingDetail() {
       setActiveModal(null);
       toast(
         accepted?.status === "waitlisted"
-          ? { title: "Added to waitlist", description: "Another paid booking already holds this schedule, so this request was waitlisted instead of sent to payment." }
+          ? { title: "Added to waitlist", description: "Another booking already holds this time, so this request was waitlisted. The client cannot pay unless the time is offered to them." }
           : { title: "Booking accepted", description: "Client has been notified to proceed with payment." }
       );
     } catch (error) {
@@ -283,22 +280,19 @@ export default function StudioBookingDetail() {
     setPendingTrackerStage(null);
   };
 
-  const handleMarkCompleted = async () => {
-    try {
-      await completeMutation.mutateAsync(booking.id);
-      toast({ title: "Booking completed", description: "The client can now leave a review." });
-    } catch (error) {
-      toast({ title: "Something went wrong", description: getApiErrorMessage(error), variant: "destructive" as never });
-    }
-  };
+
 
   const handleCancellationDecision = async (approve: boolean) => {
+    if (!approve && !declineCancelReason.trim()) {
+      setDeclineCancelError(true);
+      return;
+    }
     try {
       if (approve) {
         await approveCancelMutation.mutateAsync(booking.id);
         toast({ title: "Cancellation approved", description: "This booking has been cancelled." });
       } else {
-        await rejectCancelMutation.mutateAsync(booking.id);
+        await rejectCancelMutation.mutateAsync({ id: booking.id, reason: declineCancelReason.trim() });
         toast({ title: "Cancellation request declined", description: "The booking stays active." });
       }
       setActiveModal(null);
@@ -316,7 +310,7 @@ export default function StudioBookingDetail() {
       await accommodateMutation.mutateAsync({ id: booking.id, candidateBookingId: selectedCandidateId });
       setActiveModal(null);
       setSelectedCandidateId(null);
-      toast({ title: "Reservation accommodated", description: "The client has been notified and must accept the offer before they can pay." });
+      toast({ title: "Reservation accommodated", description: "The client has been notified and must accept the offer before the deadline." });
     } catch (error) {
       toast({ title: "Something went wrong", description: getApiErrorMessage(error), variant: "destructive" as never });
     }
@@ -388,8 +382,6 @@ export default function StudioBookingDetail() {
     return end <= new Date();
   });
   const hasPendingNoShowReport = ["open", "awaiting_admin", "disputed"].includes(booking.nonCompletionState ?? "");
-  // The client may still report a photographer no-show until end time + 48h; the backend refuses Completed until then.
-  const completionBlocked = !!booking.completionBlockedUntil && new Date(booking.completionBlockedUntil) > new Date();
 
   return (
     <DashboardLayout>
@@ -465,7 +457,7 @@ export default function StudioBookingDetail() {
                 </div>
               </div>
               <div className="flex gap-2 shrink-0 self-end sm:self-center">
-                <Button size="sm" variant="outline" onClick={() => setActiveModal("reject_cancel")}>Decline Cancellation</Button>
+                <Button size="sm" variant="outline" onClick={() => { setDeclineCancelReason(""); setDeclineCancelError(false); setActiveModal("reject_cancel"); }}>Decline Cancellation</Button>
                 <Button size="sm" variant="destructive" onClick={() => setActiveModal("approve_cancel")}>Approve Cancellation</Button>
               </div>
             </div>
@@ -501,6 +493,9 @@ export default function StudioBookingDetail() {
                   <ul className="text-xs text-muted-foreground space-y-0.5">
                     {booking.pendingModification.changes.event_address !== undefined && (
                       <li>Venue / address: <strong>{booking.eventAddress || "—"}</strong> → <strong>{booking.pendingModification.changes.event_address}</strong></li>
+                    )}
+                    {(booking.pendingModification.changes as any).event_date !== undefined && (
+                      <li>New date &amp; time: <strong>{(booking.pendingModification.changes as any).event_date} at {(booking.pendingModification.changes as any).start_time}</strong></li>
                     )}
                     {booking.pendingModification.changes.guest_count !== undefined && (
                       <li>Guest count: <strong>{booking.guestCount ?? "—"}</strong> → <strong>{booking.pendingModification.changes.guest_count}</strong></li>
@@ -559,7 +554,7 @@ export default function StudioBookingDetail() {
             <div className="bg-amber-500/10 p-4 rounded-xl border border-amber-500/20 flex flex-col sm:flex-row sm:items-center gap-3 justify-between text-amber-800 dark:text-amber-300 text-sm">
               <div className="flex items-center gap-3">
                 <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-                <span>Waitlisted — another paid booking holds this schedule. If that booking is cancelled, the slot is offered automatically to the oldest waitlisted client, who must accept the offer before paying. You can still offer it yourself from the cancelled booking's page ("Accommodate Other Reservation").</span>
+                <span>Waitlisted — another booking holds this time, so this client cannot pay. If that booking is declined, cancelled or not paid in time, the oldest waitlisted client is offered the time automatically. They must accept it, then you accept or decline the request.</span>
               </div>
               <Button size="sm" variant="outline" className="h-8 text-xs bg-background shrink-0 text-destructive border-destructive/30 hover:bg-destructive/10"
                 onClick={() => { setCancelReason(""); setActiveModal("cancel_booking"); }}>
@@ -665,43 +660,30 @@ export default function StudioBookingDetail() {
                 </div>
               )}
 
-              {!booking.isManual && booking.serviceStatus !== "delivered" &&
-                !booking.nonCompletionReason && booking.nonCompletionState !== "overturned" &&
-                new Date(`${booking.date}T${booking.startTime}`) < new Date() && (
+                            {!booking.isManual && (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-emerald-500/20">
                   <p className="text-xs text-emerald-800/80 dark:text-emerald-400/80">
-                    Client didn't show up? Report it. An admin will review the report.
+                    Client did not attend or something went wrong? Report it and an administrator will review it.
                   </p>
                   <Button
                     size="sm"
-                    variant="destructive"
+                    variant="outline"
                     className="h-8 text-xs shrink-0"
-                    disabled={reportNoShowMutation.isPending}
-                    onClick={() => setShowNoShowConfirm(true)}
+                    onClick={() => navigate(`/studio/report-problem?bookingId=${booking.id}`)}
                   >
-                    {reportNoShowMutation.isPending ? "Reporting…" : "Report client no-show"}
+                    Report a problem
                   </Button>
                 </div>
               )}
 
-              {booking.serviceStatus === "delivered" && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-emerald-500/20">
+                            {booking.serviceStatus === "delivered" && (
+                <div className="pt-3 border-t border-emerald-500/20">
                   <p className="text-xs text-emerald-800/80 dark:text-emerald-400/80">
-                    {completionBlocked
-                      ? `Photos delivered. You can mark this booking Completed after ${new Date(booking.completionBlockedUntil as string).toLocaleString()}, once the client's 48-hour window to report a problem has ended. If neither of you acts, it completes automatically at that time.`
-                      : "Photos delivered. Conclude this booking once everything is squared away."}
+                    Photos delivered. The booking is completed when the client confirms it, or automatically 48 hours after the scheduled end if the client does nothing.
                   </p>
-                  <Button
-                    size="sm"
-                    className="h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
-                    onClick={handleMarkCompleted}
-                    disabled={isMutating || hasPendingNoShowReport || completionBlocked}
-                  >
-                    <PackageCheck className="w-3.5 h-3.5" />
-                    {completeMutation.isPending ? "Completing…" : "Mark Service as Completed"}
-                  </Button>
                 </div>
               )}
+
             </div>
           )}
 
@@ -716,67 +698,15 @@ export default function StudioBookingDetail() {
               </p>
             </div>
           )}
-                    {booking.status !== "cancelled" && booking.status !== "no_show" && (booking.nonCompletionReason || booking.nonCompletionState === "overturned") && (
-            <div className="bg-amber-500/10 p-5 rounded-xl border border-amber-500/30 space-y-2">
-              <p className="text-sm font-semibold text-amber-700">
-                {booking.nonCompletionState === "overturned"
-                  ? "No-show report dismissed by admin"
-                  : booking.nonCompletionReason === "photographer_no_show"
-                  ? "The client reported that you did not attend — under admin review"
-                  : "You reported a client no-show — under admin review"}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                The booking is not cancelled. An admin will review the report, and the service can't move forward until it is resolved.
-              </p>
-
-              {booking.nonCompletionState === "open" && booking.nonCompletionReportedBy !== Number(user?.id) && (
-                <>
-                  <p className="text-xs text-muted-foreground">
-                    You can dispute this until {booking.nonCompletionDeadline ? new Date(booking.nonCompletionDeadline).toLocaleString() : "the deadline"}. Your dispute is sent to the admin.
-                  </p>
-                  {!showDispute ? (
-                    <Button size="sm" variant="outline" onClick={() => setShowDispute(true)}>Dispute this report</Button>
-                  ) : (
-                    <div className="space-y-2">
-                      <textarea
-                        className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm"
-                        rows={3}
-                        placeholder="Explain what happened (min 10 characters)"
-                        value={disputeText}
-                        onChange={(e) => setDisputeText(e.target.value)}
-                      />
-                      <Button
-                        size="sm"
-                        disabled={disputeText.trim().length < 10 || disputeMutation.isPending}
-                        onClick={() =>
-                          disputeMutation.mutate(
-                            { id: booking.id, reason: disputeText.trim() },
-                            {
-                              onSuccess: () => {
-                                setShowDispute(false);
-                                setDisputeText("");
-                                toast({ title: "Dispute submitted", description: "An admin will review this case." });
-                              },
-                            }
-                          )
-                        }
-                      >
-                        {disputeMutation.isPending ? "Submitting…" : "Submit dispute"}
-                      </Button>
-                    </div>
-                  )}
-                </>
-              )}
-              {booking.nonCompletionState === "open" && booking.nonCompletionReportedBy === Number(user?.id) && (
-                <p className="text-xs text-muted-foreground">The client can dispute until {booking.nonCompletionDeadline ? new Date(booking.nonCompletionDeadline).toLocaleString() : "the deadline"}.</p>
-              )}
-              {booking.nonCompletionState === "awaiting_admin" && (
-                <p className="text-xs text-muted-foreground">An admin is reviewing this report and will make the final decision.</p>
-              )}
-              {booking.nonCompletionState === "disputed" && (
-                <p className="text-xs text-muted-foreground">A dispute was submitted. An admin is reviewing both sides.</p>
-              )}
-            </div>
+          {(booking.nonCompletionReason || booking.nonCompletionState === "overturned" || booking.nonCompletionState === "inconclusive") && (
+            <NoShowCase
+              booking={booking}
+              viewer="photographer"
+              onDispute={async (reason, files) => {
+                await disputeMutation.mutateAsync({ id: booking.id, reason, evidence: files });
+                toast({ title: "Your side was sent", description: "An admin will review both sides." });
+              }}
+            />
           )}
           {(booking.status === "cancelled" || booking.status === "no_show") && (
             <div className="bg-destructive/10 p-5 rounded-xl border border-destructive/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -803,60 +733,8 @@ export default function StudioBookingDetail() {
                   )}
                   {candidates.length > 0 && (
                     <p className="text-xs text-muted-foreground mt-1">
-                      {candidates.length} waitlisted client{candidates.length > 1 ? "s are" : " is"} waiting for this date and time. The oldest is offered the slot automatically; clients who declined or let an offer lapse stay listed here so you can still offer it to one of them yourself.
+                      {candidates.length} waitlisted client{candidates.length > 1 ? "s are" : " is"} waiting for this date and time. The oldest one is offered this time automatically.
                     </p>
-                  )}
-
-                  {booking.nonCompletionReason && (
-                    <div className="mt-2 space-y-2">
-                      {booking.nonCompletionState === "open" && booking.nonCompletionReportedBy !== Number(user?.id) && (
-                        <>
-                          <p className="text-xs text-muted-foreground">
-                            You can dispute this until {booking.nonCompletionDeadline ? new Date(booking.nonCompletionDeadline).toLocaleString() : "the deadline"}.
-                          </p>
-                          {!showDispute ? (
-                            <Button size="sm" variant="outline" onClick={() => setShowDispute(true)}>Dispute this report</Button>
-                          ) : (
-                            <div className="space-y-2">
-                              <textarea
-                                className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm"
-                                rows={3}
-                                placeholder="Explain why this report is incorrect (min 10 characters)"
-                                value={disputeText}
-                                onChange={(e) => setDisputeText(e.target.value)}
-                              />
-                              <Button
-                                size="sm"
-                                disabled={disputeText.trim().length < 10 || disputeMutation.isPending}
-                                onClick={() =>
-                                  disputeMutation.mutate(
-                                    { id: booking.id, reason: disputeText.trim() },
-                                    {
-                                      onSuccess: () => {
-                                        setShowDispute(false);
-                                        setDisputeText("");
-                                        toast({ title: "Dispute submitted", description: "An admin will review this case." });
-                                      },
-                                      onError: (e) => toast({ title: "Something went wrong", description: getApiErrorMessage(e), variant: "destructive" as never }),
-                                    }
-                                  )
-                                }
-                              >
-                                {disputeMutation.isPending ? "Submitting…" : "Submit dispute"}
-                              </Button>
-                            </div>
-                          )}
-                        </>
-                      )}
-                      {booking.nonCompletionState === "open" && booking.nonCompletionReportedBy === Number(user?.id) && (
-                        <p className="text-xs text-muted-foreground">
-                          The client can dispute until {booking.nonCompletionDeadline ? new Date(booking.nonCompletionDeadline).toLocaleString() : "the deadline"}. An admin will make the final decision.
-                        </p>
-                      )}
-                      {booking.nonCompletionState === "disputed" && <p className="text-xs text-muted-foreground">Disputed — awaiting admin review.</p>}
-                      {booking.nonCompletionState === "upheld" && <p className="text-xs text-muted-foreground">An admin upheld the no-show report.</p>}
-                      {booking.nonCompletionState === "final" && <p className="text-xs text-muted-foreground">The dispute period has ended. This booking is Not Completed.</p>}
-                    </div>
                   )}
                 </div>
               </div>
@@ -871,7 +749,6 @@ export default function StudioBookingDetail() {
               )}
             </div>
           )}
-
           {booking.status === "expired" && (
             <div className="bg-muted/50 p-5 rounded-xl border border-border/60 flex items-start gap-3">
               <AlertCircle className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
@@ -1155,51 +1032,6 @@ export default function StudioBookingDetail() {
         </div>
       </div>
 
-      {/* MODAL: Confirm client no-show report */}
-      {showNoShowConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm animate-fade-in p-4">
-          <div className="bg-card border border-border/60 rounded-xl shadow-xl max-w-md w-full p-6 space-y-5">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-destructive/10 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5 text-destructive" />
-              </div>
-              <h3 className="font-bold text-lg">Report client no-show?</h3>
-            </div>
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              This sends a no-show report for <strong>{booking.clientName}</strong> to an admin for review.
-              The booking will <strong>not</strong> be cancelled, and the service can't move forward until the admin decides.
-              Only report this if the client really did not attend.
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
-              <Button variant="outline" onClick={() => setShowNoShowConfirm(false)} disabled={reportNoShowMutation.isPending}>
-                Back
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={reportNoShowMutation.isPending}
-                onClick={() =>
-                  reportNoShowMutation.mutate(
-                    { id: booking.id },
-                    {
-                      onSuccess: () => {
-                        setShowNoShowConfirm(false);
-                        toast({ title: "No-show reported", description: "An admin will review the report. The client can still send their side." });
-                      },
-                      onError: (e) => {
-                        setShowNoShowConfirm(false);
-                        toast({ title: "Something went wrong", description: getApiErrorMessage(e), variant: "destructive" as never });
-                      },
-                    }
-                  )
-                }
-              >
-                {reportNoShowMutation.isPending ? "Reporting…" : "Yes, report no-show"}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* MODAL: Accept */}
       {activeModal === "accept" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm animate-fade-in p-4">
@@ -1223,14 +1055,9 @@ export default function StudioBookingDetail() {
               Accepting this request will notify <strong>{booking.clientName}</strong> to proceed with their deposit payment. The time slot is only reserved once you verify their payment.
             </p>
 
-            {paidHolder && (
+            {holderExists && (
               <p className="text-xs bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 rounded-lg p-3">
-                Another client has already paid for this time, so accepting will put this request on the waitlist instead of sending it to payment.
-              </p>
-            )}
-            {!paidHolder && rivalsAccepted.length > 0 && (
-              <p className="text-xs bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 rounded-lg p-3">
-                Another client was already accepted for this time. If both pay, only the first payment you verify keeps the slot. The other booking moves to the waitlist, and you would need to refund them if the slot doesn't open.
+                Another booking already holds this time, so accepting will put this request on the waitlist. This client cannot pay unless the time is later offered to them.
               </p>
             )}
 
@@ -1308,6 +1135,21 @@ export default function StudioBookingDetail() {
                 ? "This will cancel the booking permanently. The client will be notified. If they already paid, arrange the refund with them."
                 : "This will decline the client's cancellation request and keep the booking active. The client will be notified."}
             </p>
+
+            {activeModal === "reject_cancel" && (
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-foreground">
+                  Reason for declining <span className="text-destructive">*</span>
+                </label>
+                <textarea
+                  value={declineCancelReason}
+                  onChange={(e) => { setDeclineCancelReason(e.target.value); setDeclineCancelError(false); }}
+                  placeholder="e.g. The event is too close to cancel..."
+                  className={cn("w-full min-h-[90px] rounded-md border bg-transparent px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring", declineCancelError ? "border-destructive" : "border-input")}
+                />
+                {declineCancelError && <p className="text-xs text-destructive">Please enter a reason for declining.</p>}
+              </div>
+            )}
 
             <div className="flex justify-end gap-3 pt-2">
               <Button variant="outline" onClick={() => setActiveModal(null)} disabled={isMutating}>Back</Button>

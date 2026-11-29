@@ -17,7 +17,7 @@ import {
   type PhotographerApplication,
 } from "@/services/photographerApplicationService";
 import toast from "react-hot-toast";
-import TravelFeesCard from "@/components/TravelFeesCard";
+import TravelFeesCard, { zonesForCoverage, feeError } from "@/components/TravelFeesCard";
 import { prepareImageForUpload } from "@/lib/prepareImage";
 
 import {
@@ -255,6 +255,29 @@ export default function StudioSettings() {
       .catch(() => {});
   }, []);
 
+  // ---- Transportation fees (saved together with everything else by Save Changes) ----
+  const [travelFees, setTravelFees] = useState<Record<string, string>>({});
+  const [initialTravelFees, setInitialTravelFees] = useState<Record<string, string> | null>(null);
+
+  useEffect(() => {
+    api.get("/photographer/travel-fees")
+      .then((res) => {
+        const list: { zone: string; amount: number }[] = res.data?.data ?? res.data ?? [];
+        const loaded = Object.fromEntries(list.map((z) => [z.zone, z.amount ? String(z.amount) : ""]));
+        setTravelFees(loaded);
+        setInitialTravelFees(loaded);
+      })
+      .catch(() => setInitialTravelFees({}));
+  }, []);
+
+  const feeKey = (v: Record<string, string>) =>
+    JSON.stringify(Object.keys(v).filter((k) => (v[k] ?? "").trim() !== "" && Number(v[k]) !== 0).sort().map((k) => [k, v[k].trim()]));
+  const feesDirty = initialTravelFees ? feeKey(travelFees) !== feeKey(initialTravelFees) : false;
+  const feeErrors: Record<string, string> = Object.fromEntries(
+    zonesForCoverage(coverageArea).map((z) => [z.zone, feeError(travelFees[z.zone] ?? "")]),
+  );
+  const hasFeeErrors = Object.values(feeErrors).some(Boolean);
+
   // ---- Dirty tracking (mirrors ClientProfile.tsx's sticky-bar pattern) ----
   const businessDirty = initialBusiness ? JSON.stringify({
     isFreelancer, isStudioOwner, businessName, location, yearsActive, teamSize, freelanceYears, services, otherServices, coverageArea, shootingTypes, priceMin, priceMax,
@@ -269,7 +292,7 @@ export default function StudioSettings() {
     gcashAccountName !== initialGcash.name || gcashAccountNumber !== initialGcash.number || !!gcashQrFile
   ) : false;
 
-  const isDirty = businessDirty || profileDirty || gcashDirty;
+  const isDirty = businessDirty || profileDirty || gcashDirty || feesDirty;
 
   // ---- Toggle handlers ----
   const toggleService = (v: string) =>
@@ -367,6 +390,7 @@ export default function StudioSettings() {
       setInstagram(initialProfile.instagram);
       setWebsite(initialProfile.website);
     }
+    if (initialTravelFees) setTravelFees(initialTravelFees);
     if (initialGcash) {
       setGcashAccountName(initialGcash.name);
       setGcashAccountNumber(initialGcash.number);
@@ -433,6 +457,10 @@ export default function StudioSettings() {
         return;
       }
     }
+    if (hasFeeErrors) {
+      fail("Please fix the transportation fee fields marked in red.");
+      return;
+    }
 
     setIsSaving(true);
     const failures: string[] = [];
@@ -456,6 +484,18 @@ export default function StudioSettings() {
         setInitialBusiness({ isFreelancer, isStudioOwner, businessName, location, yearsActive, teamSize, freelanceYears, services, otherServices, coverageArea, shootingTypes, priceMin, priceMax });
       } catch (err) {
         const msg = getApiErrorMessage(err, "Failed to save business details.");
+        toast.error(msg);
+        failures.push(msg);
+      }
+    }
+
+    if (feesDirty && failures.length === 0) {
+      try {
+        const fees = Object.fromEntries(zonesForCoverage(coverageArea).map((z) => [z.zone, Number(travelFees[z.zone] || 0)]));
+        await api.put("/photographer/travel-fees", { fees });
+        setInitialTravelFees({ ...travelFees });
+      } catch (err) {
+        const msg = getApiErrorMessage(err, "Failed to save transportation fees.");
         toast.error(msg);
         failures.push(msg);
       }
@@ -947,7 +987,12 @@ export default function StudioSettings() {
             </div>
 
             <div className="space-y-2 pt-2">
-              <TravelFeesCard coverageArea={initialBusiness.coverageArea} />
+              <TravelFeesCard
+              coverageArea={coverageArea}
+              values={travelFees}
+              errors={feeErrors}
+              onChange={(zone, value) => setTravelFees((prev) => ({ ...prev, [zone]: value }))}
+            />
               <Label className="flex items-center gap-1.5"><Layers className="w-4 h-4 text-primary" /> Shooting Types Supported</Label>
               <div className="flex flex-wrap gap-2">
                 {SHOOTING_TYPES.map((type) => {

@@ -19,8 +19,9 @@ const statusStyles: Record<Status, string> = {
   waitlisted: "bg-amber-500/10 text-amber-600",
 };
 
-export function StatusBadge({ status, nonCompletionReason }: { status: Status; nonCompletionReason?: string | null }) {
+export function StatusBadge({ status, nonCompletionReason, declined }: { status: Status; nonCompletionReason?: string | null; declined?: boolean }) {
   const label =
+    declined && status === "cancelled" ? "Declined" :
     status === "no_show" ? "No Show" :
     status === "cancelled" && nonCompletionReason === "photographer_no_show" ? "Not Completed — No-Show" :
     status === "cancelled" && nonCompletionReason === "client_no_show" ? "Not Completed — Client No-Show" :

@@ -43,7 +43,7 @@ export function SlotOfferCard({ booking }: { booking: any }) {
           </p>
           <p className="text-xs text-muted-foreground">
             {canAccept
-              ? `Accept the offer to reserve the chance to pay for this schedule${deadline ? ` — respond before ${deadline}` : ""}. Payment opens after you accept, and the time is only yours once your payment is verified.`
+              ? `Accept the offer to send your request to the photographer${deadline ? ` — respond before ${deadline}` : ""}. The photographer then accepts or declines your request, and payment opens only after they accept.`
               : `Complete your payment${deadline ? ` before ${deadline}` : " before the deadline"}. If you no longer want this schedule, you can decline it.`}
           </p>
         </div>
@@ -52,7 +52,7 @@ export function SlotOfferCard({ booking }: { booking: any }) {
       {!confirmDecline ? (
         <div className="flex flex-wrap gap-2">
           {canAccept && (
-            <Button size="sm" disabled={busy} onClick={() => run(() => accept.mutateAsync(String(booking.id)), "Offer accepted. You can now pay.")}>
+            <Button size="sm" disabled={busy} onClick={() => run(() => accept.mutateAsync(String(booking.id)), "Offer accepted. The photographer will review your request.")}>
               {accept.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Accept Offer"}
             </Button>
           )}
@@ -65,7 +65,7 @@ export function SlotOfferCard({ booking }: { booking: any }) {
       ) : (
         <div className="rounded-xl border border-border bg-card p-3 space-y-2">
           <p className="text-xs text-muted-foreground">
-            Decline this schedule? Your booking goes back to the waitlist and the slot is offered to the next client. You will not be offered it again automatically.
+            Decline this schedule? Your request will be cancelled and the schedule is offered to the next waitlisted client.
           </p>
           <div className="flex gap-2">
             <Button size="sm" variant="destructive" disabled={busy} onClick={() => run(() => decline.mutateAsync(String(booking.id)), "Offer declined.")}>

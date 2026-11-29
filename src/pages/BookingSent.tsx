@@ -240,7 +240,7 @@ export default function BookingSent() {
               <div className="mt-5 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[13px] leading-relaxed text-left text-amber-800 dark:text-amber-300 flex items-start gap-2.5 max-w-lg mx-auto">
                 <Clock className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
-                  The photographer has up to 48 hours to respond. Your time is only reserved once your payment is verified.
+                  The photographer has up to 48 hours to respond, or until 4 hours before your event if that comes first. Your time is only reserved once your payment is verified.
                   {(booking as any).budgetRequest?.status === "requested" &&
                     ` Your budget of ${formatPrice((booking as any).budgetRequest.budget_amount)} was sent with this request. The photographer can accept it, counter, or decline.`}
                 </span>

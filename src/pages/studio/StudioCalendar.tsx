@@ -151,7 +151,7 @@ export default function StudioCalendar() {
       await createBookingHour.mutateAsync({ day_of_week: day, start_time: draft.start, end_time: draft.end });
       setNewBookingHourPeriod((prev) => ({ ...prev, [day]: { start: "", end: "" } }));
     } catch (error) {
-      toast({ title: "Couldn't add period", description: "Check for overlaps with an existing period.", variant: "destructive" as never });
+      toast({ title: "Couldn't add period", description: getApiErrorMessage(error), variant: "destructive" as never });
     }
   };
 
@@ -164,6 +164,7 @@ export default function StudioCalendar() {
   const [isBlocking, setIsBlocking] = useState(false);
   const [isConfirmingBlock, setIsConfirmingBlock] = useState(false);
   const [isConfirmingUnblock, setIsConfirmingUnblock] = useState(false);
+  const [blockToRemove, setBlockToRemove] = useState<any | null>(null);
   const [periodToDelete, setPeriodToDelete] = useState<{ id: string; day: number; start: string; end: string } | null>(null);
   const [showBookingDetails, setShowBookingDetails] = useState<StudioBookingRecord | null>(null);
 
@@ -174,8 +175,8 @@ export default function StudioCalendar() {
   const [blockEndTime, setBlockEndTime] = useState("17:00");
 
   const HALF_DAY_RANGES = {
-    morning: { start: "08:00", end: "12:00" },
-    afternoon: { start: "13:00", end: "17:00" },
+    morning: { start: "00:00", end: "12:00" },
+    afternoon: { start: "12:00", end: "23:59" },
   } as const;
 
   const [activeFilter, setActiveFilter] = useState<FilterKey | null>(null);
@@ -236,11 +237,17 @@ export default function StudioCalendar() {
     return map;
   }, [activeBookings]);
 
-  const blockedByDate = useMemo(() => {
-    const map: Record<string, (typeof blockedDates)[number]> = {};
-    for (const bd of blockedDates) map[bd.date] = bd;
+  // A date can hold several part-day blocks, so keep them all (the old one-per-date map hid the rest).
+  const blocksByDate = useMemo(() => {
+    const map: Record<string, (typeof blockedDates)[number][]> = {};
+    for (const bd of blockedDates) (map[bd.date] ??= []).push(bd);
     return map;
   }, [blockedDates]);
+  const isFullDayBlock = (b: any) => {
+    const t = getBlockTimes(b);
+    return !t.start || !t.end;
+  };
+  const fullDayBlockFor = (dateStr: string) => (blocksByDate[dateStr] ?? []).find(isFullDayBlock);
 
   // One-off AvailabilityWindow rows — mirrors AvailabilityService::resolvePeriods
   // on the backend: these ADD bookable time to an otherwise-closed weekday
@@ -261,7 +268,7 @@ export default function StudioCalendar() {
   const dayOfWeekForDateStr = (dateStr: string) => new Date(`${dateStr}T00:00:00`).getDay();
 
   const getDayStatus = (dateStr: string): DayStatus => {
-    if (blockedByDate[dateStr]) return "blocked";
+    if (fullDayBlockFor(dateStr)) return "blocked";
     const dayBookings = bookingsByDate[dateStr] || [];
     if (dayBookings.length > 1) {
       const anyPaid = dayBookings.some(
@@ -327,7 +334,7 @@ export default function StudioCalendar() {
   };
 
   const handleRemoveBlock = async () => {
-    const block = blockedByDate[selectedDateStr];
+    const block = blockToRemove;
     if (!block) return;
     try {
       await deleteBlock.mutateAsync(block.id);
@@ -340,6 +347,7 @@ export default function StudioCalendar() {
       });
     } finally {
       setIsConfirmingUnblock(false);
+      setBlockToRemove(null);
     }
   };
 
@@ -352,7 +360,7 @@ export default function StudioCalendar() {
     const matches: string[] = [];
     for (const cursor = new Date(startDate); cursor <= endDate; cursor.setDate(cursor.getDate() + 1)) {
       const ds = toDateStr(cursor.getFullYear(), cursor.getMonth(), cursor.getDate());
-      if (blockedByDate[ds]) continue;
+      if (blocksByDate[ds]?.length) continue;
       matches.push(ds);
     }
 
@@ -383,7 +391,7 @@ export default function StudioCalendar() {
   };
 
   const scheduledEvents = bookingsByDate[selectedDateStr] || [];
-  const blockEvent = blockedByDate[selectedDateStr];
+  const dayBlocks = blocksByDate[selectedDateStr] ?? [];
   const selectedDateObj = useMemo(() => {
     const [y, m, d] = selectedDateStr.split("-").map(Number);
     return new Date(y, m - 1, d);
@@ -534,21 +542,22 @@ export default function StudioCalendar() {
                     const StatusIcon = config.icon;
                     const isSelected = selectedDateStr === dateStr;
                     const isPast = dateStr < todayStr();
-                    const hasContent = !!blockedByDate[dateStr] || dayBookings.length > 0;
+                    const hasContent = !!blocksByDate[dateStr]?.length || dayBookings.length > 0;
                     const isDisabled = isPast && !hasContent;
 
                     const hasUrgentHold = dayBookings.some(
                       (b) => b.status === "pending" && b.holdExpiresAt && hoursUntil(b.holdExpiresAt) <= URGENT_HOLD_HOURS
                     );
 
+                    const partialLabel = (blocksByDate[dateStr] ?? []).filter((b) => !isFullDayBlock(b)).map(formatBlockLabel).join(", ") || null;
                     const overviewText =
                       status === "blocked"
-                        ? (blockedByDate[dateStr]?.reason || "Blocked")
+                        ? (fullDayBlockFor(dateStr)?.reason || "Blocked")
                         : dayBookings.length > 1
                         ? summarizeBookings(dayBookings)
                         : status === "booked" || status === "pending"
                         ? dayBookings[0].eventType
-                        : null;
+                        : partialLabel;
 
                     const matchesFilter =
                       activeFilter === null
@@ -588,7 +597,7 @@ export default function StudioCalendar() {
                         </div>
 
                         {status === "blocked" ? (() => {
-                          const block = blockedByDate[dateStr];
+                          const block = fullDayBlockFor(dateStr);
                           return (
                           <div className="min-w-0">
                             <span className={cn(
@@ -714,42 +723,43 @@ export default function StudioCalendar() {
               )}
 
               {/* 2. BLOCKOUT STATUS */}
-              {blockEvent && !isBlocking && (
-                <div className="space-y-4 pt-2 border-t border-border/40">
-                  <div>
-                    <span className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Status</span>
-                    <div className="flex items-center gap-2 mt-1 font-medium capitalize text-sm">
-                      <Ban className="w-4 h-4 text-red-500" /> Blocked ({formatBlockLabel(blockEvent)})
+              {dayBlocks.length > 0 && !isBlocking && (
+                <div className="space-y-3 pt-2 border-t border-border/40">
+                  <span className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Blocked</span>
+                  {dayBlocks.map((b) => (
+                    <div key={b.id} className="flex items-center justify-between gap-2 bg-red-500/5 border border-red-500/20 rounded-md p-2.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-sm font-medium">
+                          <Ban className="w-4 h-4 text-red-500 shrink-0" /> {formatBlockLabel(b)}
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate">{b.reason || "No reason provided"}</p>
+                      </div>
+                      {!isPastSelected && (
+                        <Button variant="outline" size="sm" className="shrink-0 text-destructive hover:bg-destructive/5 border-destructive/20" onClick={() => { setBlockToRemove(b); setIsConfirmingUnblock(true); }}>
+                          Remove
+                        </Button>
+                      )}
                     </div>
-                  </div>
-                  <div>
-                    <span className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Reason for Lockout</span>
-                    <p className="text-sm font-medium text-foreground mt-0.5">{blockEvent.reason || "No reason provided"}</p>
-                  </div>
-
-                  {isPastSelected ? (
+                  ))}
+                  {isPastSelected && (
                     <p className="text-[11px] text-muted-foreground bg-muted/50 p-2.5 rounded-md">
                       This blockout is in the past and can no longer be modified.
                     </p>
-                  ) : (
-                    <Button variant="outline" size="sm" className="w-full text-destructive hover:bg-destructive/5 border-destructive/20 mt-2" onClick={() => setIsConfirmingUnblock(true)}>
-                      Remove Blockout
-                    </Button>
                   )}
                 </div>
               )}
 
               {/* 3. BLOCK ACTION BUTTON — hidden entirely for past dates, not just disabled */}
-              {!blockEvent && !isBlocking && !isPastSelected && (
+              {!dayBlocks.some(isFullDayBlock) && !isBlocking && !isPastSelected && (
                 <div className="pt-2">
                    <Button size="sm" variant="outline" className="w-full gap-1" onClick={() => setIsBlocking(true)}>
-                    <Ban className="w-4 h-4" /> Block This Date
+                    <Ban className="w-4 h-4" /> Block Date or Time
                   </Button>
                 </div>
               )}
 
               {/* 4. EMPTY STATE */}
-              {scheduledEvents.length === 0 && !blockEvent && !isBlocking && (
+              {scheduledEvents.length === 0 && dayBlocks.length === 0 && !isBlocking && (
                 <div className="text-center pb-2">
                   <p className="text-xs text-muted-foreground">
                     {isPastSelected ? "No activity recorded for this past date." : "This day is completely open and available for client matching."}
@@ -871,13 +881,19 @@ export default function StudioCalendar() {
 
             <div className="flex items-center gap-2">
               <div className="text-right">
-                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Booking Interval</label>
+                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">Start-Time Interval</label>
                 <p className="text-[11px] text-muted-foreground/80">Controls how frequently available start times appear to clients.</p>
               </div>
               <select
                 className="h-9 rounded-md border border-input bg-background px-2 text-sm"
                 value={slotInterval}
-                onChange={(e) => updateSlotInterval.mutate(Number(e.target.value))}
+                onChange={(e) => {
+  const minutes = Number(e.target.value);
+  updateSlotInterval.mutate(minutes, {
+    onSuccess: () => toast({ title: "Interval updated", description: `Clients now see start times every ${minutes} minutes.` }),
+    onError: (error) => toast({ title: "Couldn't update interval", description: getApiErrorMessage(error), variant: "destructive" as never }),
+  });
+}}
                 disabled={updateSlotInterval.isPending}
               >
                 {(SLOT_INTERVAL_OPTIONS.includes(slotInterval) ? SLOT_INTERVAL_OPTIONS : [slotInterval, ...SLOT_INTERVAL_OPTIONS]).map((m) => <option key={m} value={m}>{m} minutes</option>)}
@@ -998,7 +1014,7 @@ export default function StudioCalendar() {
                     <AlertTriangle className="w-3.5 h-3.5" /> {scheduledEvents.length} existing booking{scheduledEvents.length > 1 ? "s" : ""} on this date
                   </p>
                   <p className="text-[11px] text-amber-800/80 dark:text-amber-400/70">
-                    Blocking this date won't cancel or affect {scheduledEvents.length > 1 ? "them" : "it"} — it only stops new client requests from coming in.
+                    A block cannot cover a confirmed booking — cancel or reschedule that booking first. Pending requests stay, and you can decline them, but you cannot accept one while its time is blocked.
                   </p>
                 </div>
               ) : (
@@ -1032,7 +1048,7 @@ export default function StudioCalendar() {
             </div>
             <div className="p-6 space-y-2">
               <p className="text-sm font-medium text-foreground">
-                Open up <span className="font-bold">{selectedDateObj.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</span>?
+                Remove the {blockToRemove ? formatBlockLabel(blockToRemove) : ""} block on <span className="font-bold">{selectedDateObj.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}</span>?
               </p>
               <p className="text-xs text-muted-foreground">
                 This will lift the restriction, making this date visible and available for incoming client bookings.

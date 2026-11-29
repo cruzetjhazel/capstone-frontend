@@ -43,6 +43,7 @@ const DEFAULT_DURATION_MINUTES = 60;
 // Keep in sync with MULTI_SESSIONS_ENABLED in Booking.tsx. While it's off, clients can't
 // add extra days/sessions, so the photographer-side toggles are hidden.
 const MULTI_SESSIONS_ENABLED = false;
+const OPEN_ENDED_ENABLED = true;
 
 // One pricing method per photographer. Price never decides the schedule:
 // per-day / per-person use "agreed coverage hours" for scheduling only.
@@ -150,7 +151,7 @@ function packageFormFromRecord(p: PackageRecord): PackageFormState {
         ? { name: i, detail: "" }
         : { name: i.name ?? "", detail: i.detail ?? "" }
     ),
-    durationMinutes: p.durationMinutes ?? 0, bufferMinutes: p.bufferMinutes, scheduleMode: p.scheduleMode,
+    durationMinutes: p.durationMinutes ?? 0, bufferMinutes: p.bufferMinutes, scheduleMode: OPEN_ENDED_ENABLED ? p.scheduleMode : "timed",
     allowsMultipleSessions: p.allowsMultipleSessions, maxSessions: p.maxSessions ?? "",
   };
 }
@@ -166,25 +167,39 @@ function PackageFormModal({
 }) {
   const [form, setForm] = useState<PackageFormState>(initial);
   const set = (patch: Partial<PackageFormState>) => setForm((prev) => ({ ...prev, ...patch }));
+  const [attempted, setAttempted] = useState(false);
 
   // Duration is optional: blank means "no fixed length", stored as null. The
   // only invalid value is a negative number. Buffer is likewise optional.
   const isOpen = form.scheduleMode === "open";
   const durationError =
     form.durationMinutes < 0 ? "Duration can't be negative."
-    : !isOpen && !(form.durationMinutes > 0) ? "Enter a duration, or switch this package to open-ended."
+    : form.durationMinutes > 1440 ? "Maximum is 1,440 minutes (24 hours)."
+    : !isOpen && !(form.durationMinutes > 0) ? "Enter the session duration in minutes."
     : "";
   const bufferError = form.bufferMinutes < 0 ? "Buffer can't be negative." : "";
-  const priceError = !(Number(form.price) > 0) ? "Price must be greater than ₱0." : "";
+  const priceError = !(Number(form.price) > 0) ? "Price must be greater than ₱0."
+    : Number(form.price) > 9999999.99 ? "Maximum is ₱9,999,999.99." : "";
+  const nameError = !form.name.trim() ? "Enter a package name." : "";
   const sessionsError =
     form.allowsMultipleSessions && form.maxSessions !== "" && Number(form.maxSessions) > 15
       ? "Maximum sessions can't be more than 15."
       : "";
 
-  const canSubmit = !!form.name.trim() && !priceError && !durationError && !bufferError && !sessionsError;
+  const canSubmit = !nameError && !priceError && !durationError && !bufferError && !sessionsError;
+
+  // Red borders and messages appear after the first click, then update as the user fixes them.
+  const showName = attempted ? nameError : "";
+  const showPrice = attempted ? priceError : "";
+  const showDuration = attempted ? durationError : "";
+  const showBuffer = attempted ? bufferError : "";
 
   const handleSubmit = () => {
-    if (!canSubmit) return;
+    setAttempted(true);
+    if (!canSubmit) {
+      toast({ title: "Please fix the fields marked in red.", variant: "destructive" });
+      return;
+    }
     onSubmit({
       name: form.name.trim(),
       description: form.description || null,
@@ -210,15 +225,16 @@ function PackageFormModal({
     >
       <div className="space-y-1">
         <Label className="text-xs">Package Name</Label>
-        <Input className="h-9 text-sm font-semibold" placeholder="Package name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
+        <Input className={`h-9 text-sm font-semibold ${showName ? "border-destructive focus-visible:ring-destructive" : ""}`} placeholder="Package name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
+        {showName && <p className="text-[11px] text-destructive">{showName}</p>}
       </div>
       <div className="space-y-1">
         <Label className="text-xs">Price (₱)</Label>
-        <Input type="number" min={0} className="h-9 text-sm font-semibold" value={form.price === 0 ? "" : form.price} onChange={(e) => set({ price: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)) })} />
-        {priceError && <p className="text-[11px] text-destructive">{priceError}</p>}
+        <Input type="number" min={0} className={`h-9 text-sm font-semibold ${showPrice ? "border-destructive focus-visible:ring-destructive" : ""}`} value={form.price === 0 ? "" : form.price} onChange={(e) => set({ price: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)) })} />
+        {showPrice && <p className="text-[11px] text-destructive">{showPrice}</p>}
       </div>
 
-      <div className="rounded-lg border border-border p-3 flex items-start justify-between gap-3">
+      <div className={cn("rounded-lg border border-border p-3 flex items-start justify-between gap-3", !OPEN_ENDED_ENABLED && "hidden")}>
         <div>
           <p className="text-xs font-semibold">Open-ended (start time only)</p>
           <p className="text-[11px] text-muted-foreground">
@@ -232,17 +248,17 @@ function PackageFormModal({
         <div className="space-y-1">
           <Label className="text-xs">{isOpen ? "Typical length (minutes)" : "Session Duration (minutes)"} <span className="text-muted-foreground font-normal">{isOpen ? "(info only, optional)" : "(required)"}</span></Label>
           <Input
-            type="number" min={1} className={`h-9 text-sm ${durationError ? "border-destructive focus-visible:ring-destructive" : ""}`}
+            type="number" min={1} className={`h-9 text-sm ${showDuration ? "border-destructive focus-visible:ring-destructive" : ""}`}
             placeholder="No fixed duration"
             value={form.durationMinutes === 0 ? "" : form.durationMinutes}
             onChange={(e) => set({ durationMinutes: e.target.value === "" ? 0 : Number(e.target.value) })}
           />
-          {durationError && <p className="text-[11px] text-destructive">{durationError}</p>}
+          {showDuration && <p className="text-[11px] text-destructive">{showDuration}</p>}
         </div>
         <div className={`space-y-1 ${isOpen ? "hidden" : ""}`}>
           <Label className="text-xs">Rest time after this booking <span className="text-muted-foreground font-normal">(optional)</span></Label>
           <RestTimeSelect value={form.bufferMinutes} onChange={(minutes) => set({ bufferMinutes: minutes })} />
-          {bufferError && <p className="text-[11px] text-destructive">{bufferError}</p>}
+          {showBuffer && <p className="text-[11px] text-destructive">{showBuffer}</p>}
         </div>
       </div>
       <p className="text-[11px] text-muted-foreground -mt-2">
@@ -327,7 +343,7 @@ function PackageFormModal({
       </div>
       <div className="flex justify-end gap-2 pt-2">
         <Button variant="outline" size="sm" onClick={onClose} disabled={isSaving}>Cancel</Button>
-        <Button size="sm" onClick={handleSubmit} disabled={isSaving || !canSubmit} className="gap-1.5">
+        <Button size="sm" onClick={handleSubmit} disabled={isSaving} className="gap-1.5">
           {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
           {mode === "create" ? "Create Package" : "Save Changes"}
         </Button>
@@ -449,6 +465,7 @@ export default function StudioPackages() {
   const tab = customConfig?.enabled ? activeTab : "fixed"; // custom tab only exists while enabled
 
   const [packageToDraft, setPackageToDraft] = useState<PackageRecord | null>(null);
+  const [addOnToArchive, setAddOnToArchive] = useState<AddOnRecord | null>(null);
   const [pendingCustomToggle, setPendingCustomToggle] = useState<boolean | null>(null);
   const [isArchiveModalOpen, setIsArchiveModalOpen] = useState(false);
   const [itemToDeletePermanently, setItemToDeletePermanently] = useState<{ id: string; type: "package" | "addon"; name: string } | null>(null);
@@ -811,7 +828,7 @@ export default function StudioPackages() {
                     <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => setAddOnModal({ mode: "edit", source: a, initial: addOnFormFromRecord(a) })} title="Edit">
                       <Pencil className="w-3.5 h-3.5" />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => handleArchiveAddOn(a)} title="Archive">
+                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => setAddOnToArchive(a)} title="Archive">
                       <Archive className="w-3.5 h-3.5" />
                     </Button>
                   </div>
@@ -866,6 +883,24 @@ export default function StudioPackages() {
             <Button variant="outline" size="sm" onClick={() => setPendingCustomToggle(null)}>Cancel</Button>
             <Button variant={pendingCustomToggle ? "default" : "destructive"} size="sm" onClick={confirmCustomToggle} disabled={updateConfig.isPending}>
               {pendingCustomToggle ? "Enable Custom Packages" : "Disable Custom Packages"}
+            </Button>
+          </div>
+        </ModalShell>
+      )}
+
+      {/* ARCHIVE ADD-ON CONFIRMATION */}
+      {addOnToArchive && (
+        <ModalShell title="Archive this add-on?" icon={<Archive className="w-5 h-5 text-destructive" />} onClose={() => setAddOnToArchive(null)}>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            "{addOnToArchive.name}" will be hidden from clients and can't be chosen for new bookings. Existing bookings keep it. You can restore it later from View Archive.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setAddOnToArchive(null)}>Cancel</Button>
+            <Button
+              variant="destructive" size="sm" disabled={archiveAddOnMut.isPending}
+              onClick={async () => { await handleArchiveAddOn(addOnToArchive); setAddOnToArchive(null); }}
+            >
+              Archive
             </Button>
           </div>
         </ModalShell>

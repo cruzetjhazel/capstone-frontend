@@ -84,7 +84,7 @@ export default function StudioPortfolio() {
     try {
       await studioPortfolioService.archive(target.id);
       setItems((prev) => prev.filter((i) => i.id !== target.id));
-      toast.success("Photo moved to Safe Archive.");
+      toast.success("Photo moved to Archive.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not archive this photo.");
     }
@@ -219,7 +219,7 @@ export default function StudioPortfolio() {
                       size="icon"
                       className="h-8 w-8 shadow-md"
                       onClick={() => handleArchiveClick(item)}
-                      title="Move to Safe Archive"
+                      title="Move to Archive"
                     >
                       <Archive className="w-4 h-4" />
                     </Button>
@@ -241,7 +241,7 @@ export default function StudioPortfolio() {
                   <AlertTriangle className="w-5 h-5 text-destructive" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-lg">Move to Safe Archive?</h3>
+                  <h3 className="font-bold text-lg">Move to Archive?</h3>
                   <p className="text-sm text-muted-foreground">Remove this photo from your active showcase.</p>
                 </div>
               </div>
@@ -251,7 +251,7 @@ export default function StudioPortfolio() {
             </div>
 
             <p className="text-sm text-muted-foreground">
-              This photo will move to your Safe Archive — it won't show on your public profile, but you can restore it later. Your active portfolio must always keep at least {MIN_ACTIVE} images.
+              This photo will move to your Archive — it won't show on your public profile, but you can restore it later. Your active portfolio must always keep at least {MIN_ACTIVE} images.
             </p>
 
             <div className="flex justify-end gap-3 pt-2">

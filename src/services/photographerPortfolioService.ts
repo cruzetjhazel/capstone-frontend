@@ -28,7 +28,7 @@ export const photographerPortfolioService = {
   },
 
   /**
-   * Move an image out of the active showcase into the Safe Archive.
+   * Move an image out of the active showcase into the Archive.
    * Images can only be permanently deleted from there (backend enforces this).
    */
   async archive(id: number): Promise<PortfolioImage> {

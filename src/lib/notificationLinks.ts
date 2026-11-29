@@ -25,6 +25,7 @@ if (user.role === "admin" || user.accountType === "administrator") {
 }
 
   if (user.role === "studio") {
+    if (n.reportId) return "/studio/reports";
     if (n.bookingId) return `/studio/bookings/${n.bookingId}`;
     if (has("application")) return getPostLoginPath(user); // draft -> resume, pending/rejected -> status page, approved -> dashboard
     if (has("review")) return "/studio/reviews";
@@ -33,6 +34,7 @@ if (user.role === "admin" || user.accountType === "administrator") {
   }
 
   // client
+  if (n.reportId) return "/reports";
   if (n.bookingId) return `/booking/${n.bookingId}/details`;
   if (has("welcome")) return "/explore";
   if (isPayment) return "/payments";

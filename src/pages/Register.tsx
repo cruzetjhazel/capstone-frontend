@@ -1,4 +1,4 @@
-import { Camera, Eye, EyeOff, User, Aperture, ArrowLeft, ArrowRight, MapPin, Globe, Upload, Plus, X, Clock, CheckCircle2, ShieldCheck, FileText, Info, AlertCircle, Image as ImageIcon, Users, ChevronDown } from "lucide-react";
+import { Camera, Eye, EyeOff, User, Aperture, ArrowLeft, ArrowRight, MapPin, Globe, Upload, Plus, X, Clock, CheckCircle2, ShieldCheck, Mail, Phone, FileText, Info, AlertCircle, Image as ImageIcon, Users, ChevronDown } from "lucide-react";
 import Logo from "@/components/Logo";
 import toast from "react-hot-toast";
 import { useState, useEffect, useRef, useId } from "react";
@@ -295,6 +295,8 @@ export default function Register() {
 
   const { refreshApplication, user } = useRole();
   const navigate = useNavigate();
+  // No token = a brand-new photographer: nothing exists on the server until the last step.
+  const isNewRegistration = !getAuthToken();
 
   // Field-level validation display. "Missing" errors only appear once the field
   // was left (touched) or the user pressed Continue (showErrors).
@@ -477,6 +479,74 @@ export default function Register() {
   const [phoneTouched, setPhoneTouched] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
+  // Photographers prove their email with a 6-digit code BEFORE the account exists.
+  const [emailProof, setEmailProof] = useState<string | null>(null);
+  const [codeSent, setCodeSent] = useState(false);
+  const [emailCode, setEmailCode] = useState("");
+  const [sendingCode, setSendingCode] = useState(false);
+  const [verifyingCode, setVerifyingCode] = useState(false);
+  const [codeCooldown, setCodeCooldown] = useState(0);
+  const [verifyNeededMsg, setVerifyNeededMsg] = useState(false);
+
+  useEffect(() => {
+    if (codeCooldown <= 0) return;
+    const t = setTimeout(() => setCodeCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [codeCooldown]);
+
+  // A different email needs its own code.
+  useEffect(() => {
+    setEmailProof(null);
+    setCodeSent(false);
+    setEmailCode("");
+  }, [email]);
+
+  const sendEmailCode = async () => {
+    if (sendingCode || codeCooldown > 0) return;
+    setSendingCode(true);
+    try {
+      const response = await fetch(`${API_BASE}/auth/register-photographer/send-code`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 429) {
+        setCodeCooldown(Math.min(Number(data.retry_after) || 60, 3600));
+        throw new Error(data.message || "Please wait before requesting another code.");
+      }
+      if (!response.ok) throw new Error(data.message || "Could not send the code. Please try again.");
+      setCodeSent(true);
+      setCodeCooldown(60);
+      toast.success(`If this email can be used, we sent a 6-digit code to ${email.trim()}.`, { id: "email-code" });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send the code.", { id: "email-code" });
+    } finally {
+      setSendingCode(false);
+    }
+  };
+
+  const verifyEmailCode = async () => {
+    if (verifyingCode || emailCode.length !== 6) return;
+    setVerifyingCode(true);
+    try {
+      const response = await fetch(`${API_BASE}/auth/register-photographer/verify-code`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ email: email.trim(), code: emailCode }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "That code is invalid or has expired.");
+      setEmailProof(data.data?.email_proof ?? data.email_proof ?? null);
+      setVerifyNeededMsg(false);
+      toast.success("Email verified.", { id: "email-code" });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not verify the code.", { id: "email-code" });
+    } finally {
+      setVerifyingCode(false);
+    }
+  };
+
   // Client — about you
   const [profilePicture, setProfilePicture] = useState<File | null>(null);
   const [profilePreview, setProfilePreview] = useState<string | null>(null);
@@ -533,6 +603,7 @@ export default function Register() {
     e.preventDefault();
     if (isLoading) return;
     if (!canStep4) { revealErrors(); return; }
+    if (isNewRegistration) { handleStepChange(5); return; }
 
     setIsLoading(true);
     setApiError(null);
@@ -572,6 +643,7 @@ export default function Register() {
     e.preventDefault();
     if (isLoading) return;
     if (!canStep6Portfolio) { revealErrors(); return; }
+    if (isNewRegistration) { handleStepChange(7); return; }
 
     setIsLoading(true);
     setApiError(null);
@@ -720,6 +792,7 @@ export default function Register() {
     e.preventDefault();
     if (isLoading) return;
     if (!canProStep3) { revealErrors(); return; }
+    if (isNewRegistration) { handleStepChange(4); return; }
 
     setIsLoading(true);
     setApiError(null);
@@ -761,6 +834,7 @@ export default function Register() {
     e.preventDefault();
     if (isLoading) return;
     if (!canStep5Verify) { revealErrors(); return; }
+    if (isNewRegistration) { handleStepChange(6); return; }
     if (user?.emailVerified === false) {
       toast.error("Verify your email first. Open the link we sent you, then try again.", { id: "form-error" });
       return;
@@ -907,7 +981,7 @@ export default function Register() {
     setPortfolioPreviews(newPreviews);
   };
 
-  // Moves a saved image to the Safe Archive so it stops counting toward the 12 active.
+  // Moves a saved image to the Archive so it stops counting toward the 12 active.
   const archiveExistingPortfolioImage = async (id: number | string) => {
     if (archivingPortfolioId !== null) return;
     setArchivingPortfolioId(id);
@@ -938,8 +1012,8 @@ export default function Register() {
   const handleCoverPhotoChange = async (file: File | null) => {
     if (!file) return;
     try {
-      // Any size/shape is accepted. Only shrink if over 3 MB; the server crops it to the banner.
-      const { file: prepared } = await prepareImageForUpload(file, { maxBytes: 3 * 1024 * 1024 });
+      // Any size/shape is accepted. Only shrink if over 2 MB; the server crops it to the banner.
+      const { file: prepared } = await prepareImageForUpload(file, { maxBytes: MAX_UPLOAD_BYTES });
       setCoverPhoto(prepared);
       if (coverPreview?.startsWith("blob:")) URL.revokeObjectURL(coverPreview);
       setCoverPreview(URL.createObjectURL(prepared));
@@ -1082,6 +1156,91 @@ export default function Register() {
     setShowSubmitConfirm(false);
     if (!canStep7Profile || isLoading) return;
 
+    // New photographers have no account yet. Send everything in ONE request, with the proof
+    // that the email was verified. The server creates the account, application, profile and
+    // portfolio, then submits it for admin review.
+    if (isNewRegistration) {
+      if (!emailProof) {
+        setVerifyNeededMsg(true);
+        toast.error("Verify your email first. Send the code, then enter it below.", { id: "form-error" });
+        return;
+      }
+
+      setIsLoading(true);
+      setApiError(null);
+
+      try {
+        const fd = new FormData();
+        const flag = (v: boolean) => (v ? "1" : "0");
+        fd.append("name", name.trim());
+        fd.append("email", email.trim());
+        fd.append("phone_number", normalizePhilippinePhone(phone));
+        fd.append("password", password);
+        fd.append("password_confirmation", confirmPassword);
+        fd.append("terms_accepted", "1");
+        fd.append("email_proof", emailProof);
+        fd.append("is_freelancer", flag(isFreelancer));
+        fd.append("is_studio_owner", flag(isStudioOwner));
+
+        fd.append("business_name", businessName.trim());
+        fd.append("location", [
+          address.trim(),
+          barangays.find((b) => b.id === barangayId)?.name,
+          citiesMunicipalities.find((c) => c.id === cityMunicipalityId)?.name,
+          provinces.find((p) => p.id === provinceId)?.name,
+        ].filter(Boolean).join(", "));
+        if (accountType === "studio") {
+          fd.append("years_active", String(Number(yearsOperating)));
+          fd.append("team_size", String(Number(teamSize)));
+          if (isFreelancer) fd.append("freelance_years_experience", String(Number(freelanceYears)));
+        } else {
+          fd.append("years_active", String(Number(yearsExp)));
+        }
+        services.forEach((s) => fd.append("services[]", s));
+        if (otherService.trim()) fd.append("other_services", otherService.trim());
+        fd.append("coverage_area", AREA_COVERAGE_MAP[areaCoverage] ?? "");
+        shootingTypes
+          .map((s) => SHOOTING_TYPE_MAP[s])
+          .filter(Boolean)
+          .forEach((s) => fd.append("shooting_types[]", s as string));
+
+        if (govId) fd.append("government_id", govId);
+        if (selfieId) fd.append("selfie_with_id", selfieId);
+        if (accountType === "studio" && businessPermit) fd.append("business_permit", businessPermit);
+        additionalProof.forEach((f) => fd.append("additional_documents[]", f));
+        portfolioFiles.forEach((f) => fd.append("portfolio_images[]", f));
+
+        fd.append("bio", bio.trim());
+        photographyStyles.forEach((s) => fd.append("style[]", s));
+        if (facebook.trim()) fd.append("facebook", facebook.trim());
+        if (instagram.trim()) fd.append("instagram", instagram.trim());
+        if (website.trim()) fd.append("website", website.trim());
+        if (profilePicture) fd.append("profile_photo", profilePicture);
+        if (coverPhoto) fd.append("cover_photo", coverPhoto);
+
+        const response = await fetch(`${API_BASE}/auth/register-photographer`, {
+          method: "POST",
+          headers: authHeaders(false),
+          body: fd,
+        });
+        await parseApiResponse(response);
+
+        setIsLoading(false);
+        setSubmitted(true);
+        window.scrollTo({ top: 0 });
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : "Unable to submit your application. Please try again.";
+        if (/verification has expired/i.test(message)) {
+          setEmailProof(null);
+          setCodeSent(false);
+          setEmailCode("");
+        }
+        setApiError(message);
+        setIsLoading(false);
+      }
+      return;
+    }
+
     setIsLoading(true);
     setApiError(null);
 
@@ -1121,6 +1280,10 @@ export default function Register() {
   };
 
   const handleProfilePictureChange = (file: File | null) => {
+    if (file && file.size > MAX_UPLOAD_BYTES) {
+      toast.error(`"${file.name}" was not added. File size must not exceed ${MAX_UPLOAD_LABEL}.`);
+      return;
+    }
     setProfilePicture(file);
     if (profilePreview) URL.revokeObjectURL(profilePreview);
     setProfilePreview(file ? URL.createObjectURL(file) : null);
@@ -1244,7 +1407,9 @@ export default function Register() {
           </div>
           <h1 className="text-2xl font-heading font-bold mb-2">Check your email</h1>
           <p className="text-muted-foreground text-sm leading-relaxed mb-3">
-            Thank you for registering! Check your email for a link to verify your account. You can sign in anytime, but you need to verify your email before you can book.
+            {accountType && accountType !== "client"
+              ? "Thank you for registering! Check your email for a link to verify your account. Your application is not submitted yet. After verifying, sign in to finish and submit it."
+              : "Thank you for registering! Check your email for a link to verify your account. You can sign in anytime, but you need to verify your email before you can book."}
           </p>
           <p className="text-muted-foreground/80 text-xs leading-relaxed mb-8">
             Didn't get it? Check your spam folder, or try signing in if you already have an account.
@@ -1266,12 +1431,11 @@ export default function Register() {
           <div className="w-16 h-16 mx-auto rounded-full bg-amber-100 dark:bg-amber-500/10 flex items-center justify-center mb-5">
             <Clock className="w-8 h-8 text-amber-600 dark:text-amber-400" />
           </div>
-          <h1 className="text-2xl font-heading font-bold mb-2">Account pending approval</h1>
+          <h1 className="text-2xl font-heading font-bold mb-2">Application received</h1>
           <p className="text-muted-foreground text-sm leading-relaxed mb-6">
-            Thanks for signing up, <span className="font-medium text-foreground">{name}</span>!
-            Your photographer account is now under review.
-            We'll email <span className="font-medium text-foreground">{email}</span> once your application is approved.
-            We also sent a link to that address to verify your email, so please open it too.
+            Thanks for applying, <span className="font-medium text-foreground">{name}</span>!
+            If your application can proceed, it is now under review. Sign in with{" "}
+            <span className="font-medium text-foreground">{email}</span> to track its status.
           </p>
           <div className="grid gap-3 mb-6 text-left">
             {[
@@ -1302,7 +1466,7 @@ export default function Register() {
       <BackLink
         onDark
         onClick={(e) => {
-          if (accountType === "client" && step > 1) {
+          if ((accountType === "client" || (accountType && isNewRegistration)) && step > 1 && !submitted) {
             e.preventDefault();
             setShowExitConfirm(true);
           }
@@ -1318,7 +1482,9 @@ export default function Register() {
             <div>
               <h3 className="font-heading font-bold text-base text-foreground">Leave registration?</h3>
               <p className="text-xs text-muted-foreground mt-1">
-                Your progress is saved as a draft (your password is not saved). You can continue it next time.
+                {accountType === "client"
+                  ? "Your progress is saved as a draft (your password is not saved). You can continue it next time."
+                  : "Your application is not saved until you submit it. If you leave now, you'll need to start again."}
               </p>
             </div>
             <div className="flex gap-3 pt-2">
@@ -1506,11 +1672,8 @@ export default function Register() {
                 e.preventDefault();
                 if (isLoading) return;
                 if (!canStep2) { revealErrors(); return; }
-                if (accountType === "client" || isResumingApplication) {
-                  handleStepChange(3);
-                } else {
-                  handlePhotographerAccountSubmit();
-                }
+                // Photographers: nothing is sent yet. The account is created at the last step, after the email is verified.
+                handleStepChange(3);
               }}>
                 <Field label={accountType === "studio" ? "Full name (owner)" : "Full name"} required error={errs.name}>
                   <Input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => touch("name")} placeholder="Your name" maxLength={100} />
@@ -2250,7 +2413,7 @@ export default function Register() {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-                <form className="lg:col-span-6 space-y-5" onSubmit={(e) => { e.preventDefault(); if (isLoading) return; if (canStep7Profile) setShowSubmitConfirm(true); else revealErrors(); }}>
+                <form className="lg:col-span-6 space-y-5" onSubmit={(e) => { e.preventDefault(); if (isLoading) return; if (!canStep7Profile) { revealErrors(); return; } if (isNewRegistration && !emailProof) { setVerifyNeededMsg(true); toast.error("Verify your email first. Send the code, then enter it below.", { id: "form-error" }); document.getElementById("email-verify-card")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; } setShowSubmitConfirm(true); }}>
                   
                   <Field label="Brand bio/description" required error={errs.bio} hint="Tell clients who you are. Min 20 characters">
                     <Textarea 
@@ -2322,7 +2485,7 @@ export default function Register() {
                   </Field>
 
                   <div className="grid grid-cols-2 gap-4">
-                    <Field label="Profile avatar" hint="PNG or JPG, max 5MB">
+                    <Field label="Profile avatar" hint="PNG or JPG, max 2MB">
                       <div className="flex items-center gap-3">
                         <div className="w-12 h-12 rounded-full bg-muted border border-border overflow-hidden flex items-center justify-center shrink-0">
                           {profilePreview ? (
@@ -2343,7 +2506,7 @@ export default function Register() {
                       </div>
                     </Field>
 
-                    <Field label="Cover Banner" hint="Any photo, max 3MB. We resize and crop it to a wide banner.">
+                    <Field label="Cover Banner" hint="Any photo, max 2MB. We resize and crop it to a wide banner.">
                       <div className="flex items-center gap-3">
                         <div className="w-16 h-10 rounded-md bg-muted border border-border overflow-hidden flex items-center justify-center shrink-0">
                           {coverPreview ? (
@@ -2373,6 +2536,90 @@ export default function Register() {
                     </div>
                   </Field>
 
+{isNewRegistration && (
+  <div
+    id="email-verify-card"
+    className={cn(
+      "rounded-2xl border p-4 sm:p-5 transition-colors",
+      emailProof
+        ? "border-emerald-300 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/5"
+        : verifyNeededMsg
+        ? "border-destructive/40 bg-destructive/5"
+        : "border-border bg-card"
+    )}
+  >
+    <div className="flex items-start gap-3">
+      <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center shrink-0", emailProof ? "bg-emerald-500 text-white" : "bg-primary/10 text-primary")}>
+        {emailProof ? <ShieldCheck className="w-5 h-5" /> : <Mail className="w-5 h-5" />}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold leading-tight">{emailProof ? "Email verified" : "Verify your email to submit"}</p>
+        <p className="text-xs text-muted-foreground mt-0.5 break-words">
+          {emailProof ? (
+            <>You can now submit your application. <span className="font-medium text-foreground">{email.trim()}</span></>
+          ) : codeSent ? (
+            <>We sent a 6-digit code to <span className="font-medium text-foreground">{email.trim()}</span>. It expires in 10 minutes.</>
+          ) : (
+            <>Admins only review applications from verified emails. We'll send a 6-digit code to <span className="font-medium text-foreground">{email.trim()}</span>.</>
+          )}
+        </p>
+      </div>
+      {emailProof && <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />}
+    </div>
+
+    {!emailProof && (
+      <div className="mt-4 space-y-3">
+        {verifyNeededMsg && (
+          <div className="flex items-start gap-2 text-xs text-destructive">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <p>Verify your email before submitting your application.</p>
+          </div>
+        )}
+
+        {!codeSent ? (
+          <Button type="button" className="w-full h-11" onClick={sendEmailCode} disabled={sendingCode}>
+            {sendingCode ? "Sending code…" : "Send verification code"}
+          </Button>
+        ) : (
+          <>
+            <div className="flex items-stretch gap-2">
+              <Input
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="000000"
+                value={emailCode}
+                onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); verifyEmailCode(); } }}
+                className="flex-1 min-w-0 h-12 text-center text-xl font-mono tracking-[0.5em] placeholder:tracking-[0.5em] placeholder:text-muted-foreground/40"
+              />
+              <Button type="button" className="h-12 px-5" onClick={verifyEmailCode} disabled={verifyingCode || emailCode.length !== 6}>
+                {verifyingCode ? "Checking…" : "Verify"}
+              </Button>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>Didn't get it? Check spam.</span>
+              <button
+                type="button"
+                onClick={sendEmailCode}
+                disabled={sendingCode || codeCooldown > 0}
+                className="font-semibold text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
+              >
+                {sendingCode
+                  ? "Sending…"
+                  : codeCooldown > 0
+                  ? `Resend in ${codeCooldown >= 120 ? `${Math.ceil(codeCooldown / 60)} min` : `${codeCooldown}s`}`
+                  : "Resend code"}
+              </button>
+            </div>
+          </>
+        )}
+        <p className="text-[11px] text-muted-foreground">Wrong email? Go back to Step 2 and change it.</p>
+      </div>
+    )}
+  </div>
+)}
+
                   <div className="rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-500/5 dark:border-amber-500/20 p-3 text-xs text-amber-800 dark:text-amber-300 flex gap-2">
                     <Clock className="w-4 h-4 shrink-0 mt-0.5" />
                     <p>Submitting launches your <strong>pending admin verification review</strong>. Admins cross-verify links in Sorsogon before system publication.</p>
@@ -2391,95 +2638,168 @@ export default function Register() {
                   <StepNav onBack={() => handleStepChange(6)} nextLabel="Submit application" disabled={isLoading} isLoading={isLoading} />
                 </form>
 
-                <div className="lg:col-span-6 bg-muted/40 p-6 rounded-2xl border border-border sticky top-6">
-                  <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider block mb-4 text-center">Live profile mockup card</span>
-                  
-                  <div className="bg-card border border-border rounded-xl overflow-hidden shadow-lg animate-fade-up">
-                    <div className="h-32 w-full bg-[#3a2215] relative overflow-hidden">
-                      {coverPreview ? (
-                        <img src={coverPreview} alt="Cover Banner" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="absolute inset-0 bg-gradient-to-r from-amber-950 to-orange-950 opacity-90 flex items-center justify-center">
-                          <span className="text-[11px] text-white/30 uppercase font-mono tracking-widest">No Cover Photo Uploaded</span>
-                        </div>
-                      )}
-                    </div>
+                <div className="lg:col-span-6 sticky top-6 self-start">
+  <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider block mb-3 text-center">
+    Preview · how clients will see your profile
+  </span>
 
-                    <div className="p-4 pt-0 relative space-y-4">
-                      <div className="w-16 h-16 rounded-full border-4 border-card bg-muted overflow-hidden absolute -top-8 left-4 shadow-md">
-                        {profilePreview ? (
-                          <img src={profilePreview} alt="Profile" className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center bg-primary/10">
-                            <User className="w-6 h-6 text-primary" />
-                          </div>
-                        )}
-                      </div>
+  {(() => {
+    const chip = "px-2.5 py-1 rounded-full bg-secondary/10 text-secondary text-[11px] font-medium border border-secondary/20";
+    const typeTags = accountType === "studio" ? (isFreelancer ? ["Freelancer", "Studio"] : ["Studio"]) : ["Freelancer"];
+    const displayName = businessName || name || "Your name or studio";
+    const location = address || "Bulan, Sorsogon";
+    const gallery = [
+      ...existingPortfolio.map((img) => img.url).filter((u): u is string => !!u),
+      ...portfolioPreviews,
+    ].slice(0, 12);
+    const years = accountType === "studio" ? yearsOperating : (yearsExp || freelanceYears);
 
-                      <div className="pl-24 pt-1.5 flex justify-between items-start">
-                        <div>
-                          <h3 className="font-heading font-bold text-base leading-tight truncate max-w-[180px]">
-                            {businessName || name || "Brand / Studio Name"}
-                          </h3>
-                          <span className="text-[10px] text-primary font-semibold block capitalize">
-                            {accountType === "studio" ? (isFreelancer ? "Freelancer & Studio" : "Photography Studio") : "Freelancer"}
-                          </span>
-                        </div>
-                        <div className="flex gap-1">
-                          {facebook && <Facebook className="w-3.5 h-3.5 text-[#1877f2]" />}
-                          {instagram && <Instagram className="w-3.5 h-3.5 text-[#e1306c]" />}
-                          {website && <Globe className="w-3.5 h-3.5 text-muted-foreground" />}
-                        </div>
-                      </div>
+    return (
+      <div className="space-y-3 animate-fade-up">
+        {/* Header card */}
+        <div className="bg-card/95 rounded-2xl border border-border overflow-hidden shadow-sm">
+          <div className="relative aspect-[5/2] bg-gradient-to-br from-amber-950 to-orange-900">
+            {coverPreview ? (
+              <img src={coverPreview} alt="Cover" className="absolute inset-0 w-full h-full object-cover" />
+            ) : (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <ImageIcon className="w-6 h-6 text-white/25" />
+              </div>
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/15 to-transparent" />
+          </div>
 
-                      <div className="flex items-center gap-1 text-[11px] text-muted-foreground px-1">
-                        <MapPin className="w-3 h-3 shrink-0" />
-                        <span className="truncate">{address || "Based in Bulan, Sorsogon"}</span>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1">
-                        {photographyStyles.length > 0 ? (
-                          photographyStyles.map((style) => (
-                            <span key={style} className="px-2 py-0.5 rounded-full bg-primary/5 text-primary text-[10px] font-medium border border-primary/20">
-                              {style}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="text-[10px] text-muted-foreground italic px-1">No photography style selected</span>
-                        )}
-                      </div>
-
-                      <div className="text-xs text-muted-foreground leading-relaxed px-1 line-clamp-3 italic">
-                        {bio ? `"${bio}"` : "Short creative description of your photography service goes here..."}
-                      </div>
-
-                      <div className="space-y-2 border-t border-border pt-3">
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">Showcase Gallery</span>
-                        <div className="grid grid-cols-6 gap-1">
-                          {[...existingPortfolio.map((img) => img.url).filter((u): u is string => !!u), ...portfolioPreviews].slice(0, 12).map((previewUrl, i) => (
-                            <div key={i} className="aspect-square rounded overflow-hidden bg-muted">
-                              <img src={previewUrl} alt="gallery thumbnail" className="w-full h-full object-cover" />
-                            </div>
-                          ))}
-                          {Array.from({ length: Math.max(0, 6 - portfolioTotalCount) }).map((_, i) => (
-                            <div key={i} className="aspect-square rounded border border-dashed border-border bg-muted/20 flex items-center justify-center">
-                              <ImageIcon className="w-3.5 h-3.5 text-muted-foreground/30" />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="space-y-2 border-t border-border pt-3">
-                        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">Service Packages</span>
-                        <div className="p-3 bg-muted/30 border border-dashed border-border rounded-lg text-center">
-                          <p className="text-[11px] font-medium text-muted-foreground">No custom tiers configured yet</p>
-                          <p className="text-[10px] text-muted-foreground/70 mt-0.5">You can build drafts and publish custom rates instantly from your dashboard once approved!</p>
-                        </div>
-                      </div>
-
-                    </div>
-                  </div>
+          <div className="px-4 pb-4">
+            <div className="-mt-10 w-20 h-20 rounded-2xl ring-4 ring-card bg-muted overflow-hidden shadow-md relative">
+              {profilePreview ? (
+                <img src={profilePreview} alt="Profile" className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center bg-primary/10">
+                  <User className="w-8 h-8 text-primary/60" />
                 </div>
+              )}
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <h3 className="font-heading font-bold text-xl leading-tight break-words">{displayName}</h3>
+              {typeTags.map((t) => <span key={t} className={chip}>{t}</span>)}
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" />{location}</span>
+              {areaCoverage && <span className="inline-flex items-center gap-1"><Globe className="w-3.5 h-3.5" />Covers: {areaCoverage}</span>}
+              <span className="inline-flex items-center gap-1"><Camera className="w-3.5 h-3.5" />{services[0] || "Photography"}</span>
+              <span>No reviews yet</span>
+            </div>
+
+            <div className="mt-3 rounded-xl bg-muted/40 border border-border px-3 py-2 flex items-center justify-between">
+              <span className="text-[11px] text-muted-foreground">Starting at</span>
+              <span className="text-xs font-semibold text-muted-foreground">Set after approval</span>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              {phone && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border border-border bg-background">
+                  <Phone className="w-3 h-3" />{phone}
+                </span>
+              )}
+              {email && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border border-border bg-background max-w-full">
+                  <Mail className="w-3 h-3 shrink-0" /><span className="truncate">{email}</span>
+                </span>
+              )}
+              {facebook && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border border-border bg-background">
+                  <Facebook className="w-3 h-3 text-[#1877f2]" />Facebook
+                </span>
+              )}
+              {instagram && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border border-border bg-background">
+                  <Instagram className="w-3 h-3 text-[#e1306c]" />Instagram
+                </span>
+              )}
+              {website && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border border-border bg-background">
+                  <Globe className="w-3 h-3" />Website
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Specializes in + facts */}
+        <div className="bg-card/95 rounded-2xl border border-border p-4 space-y-3">
+          <div>
+            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">Specializes in</p>
+            <div className="flex flex-wrap gap-1.5">
+              {services.length > 0
+                ? services.map((s) => <span key={s} className={chip}>{s}</span>)
+                : <span className="text-[11px] italic text-muted-foreground">No services selected yet</span>}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl bg-muted/40 border border-border p-2.5">
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Experience</p>
+              <p className="text-sm font-semibold">{years ? `${years} yrs` : "—"}</p>
+            </div>
+            <div className="rounded-xl bg-muted/40 border border-border p-2.5">
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Team size</p>
+              <p className="text-sm font-semibold">{teamSize || "—"}</p>
+            </div>
+            <div className="rounded-xl bg-muted/40 border border-border p-2.5">
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Areas covered</p>
+              <p className="text-sm font-semibold truncate">{areaCoverage || "—"}</p>
+            </div>
+            <div className="rounded-xl bg-muted/40 border border-border p-2.5">
+              <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Shooting types</p>
+              <p className="text-sm font-semibold truncate">{shootingTypes.length ? shootingTypes.join(", ") : "—"}</p>
+            </div>
+          </div>
+        </div>
+
+        {/* About + style */}
+        <div className="bg-card/95 rounded-2xl border border-border p-4 space-y-3">
+          <div>
+            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">About</p>
+            <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line line-clamp-5">
+              {bio || "Your bio will appear here."}
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Photography style</p>
+            <div className="flex flex-wrap gap-1.5">
+              {photographyStyles.length > 0
+                ? photographyStyles.map((s) => <span key={s} className={chip}>{s}</span>)
+                : <span className="text-[11px] italic text-muted-foreground">No style selected yet</span>}
+            </div>
+          </div>
+        </div>
+
+        {/* Tabs + portfolio */}
+        <div className="bg-card/95 rounded-2xl border border-border p-4">
+          <div className="inline-flex rounded-full bg-muted p-1 text-[11px] font-medium mb-3">
+            <span className="px-3 py-1 rounded-full bg-background shadow-sm">Portfolio ({gallery.length})</span>
+            <span className="px-3 py-1 text-muted-foreground">Packages (0)</span>
+            <span className="px-3 py-1 text-muted-foreground">Reviews (0)</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {gallery.map((u, i) => (
+              <div key={i} className="aspect-[4/3] rounded-xl overflow-hidden bg-muted">
+                <img src={u} alt="Portfolio" className="w-full h-full object-cover" />
+              </div>
+            ))}
+            {Array.from({ length: Math.max(0, 6 - gallery.length) }).map((_, i) => (
+              <div key={`e${i}`} className="aspect-[4/3] rounded-xl border border-dashed border-border bg-muted/20 flex items-center justify-center">
+                <ImageIcon className="w-4 h-4 text-muted-foreground/30" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  })()}
+</div>
+
               </div>
             </div>
           )}

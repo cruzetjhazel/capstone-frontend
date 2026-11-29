@@ -148,11 +148,11 @@ function PaymentSummary({ booking }: { booking: any }) {
 
 function getPaymentState(booking: any) {
   const { remaining } = getPaymentSummary(booking);
-  if (booking.status === "waitlisted") return null;
+  if (booking.status === "waitlisted" && !booking.awaitingOfferAcceptance) return null;
   if (booking.status === "pending") {
     return { label: "Waiting for approval", className: "bg-amber-500/10 text-amber-600", icon: Clock3 };
   }
-  if (booking.status === "confirmed" && booking.awaitingOfferAcceptance) {
+  if (booking.awaitingOfferAcceptance) {
     return { label: "Offer available", className: "bg-amber-500/10 text-amber-600", icon: Clock3 };
   }
   if (booking.paymentStatus === "pending_verification") {
@@ -189,7 +189,7 @@ function PaymentStatusChip({ booking }: { booking: any }) {
 function ClientPaymentAction({ booking, prominent = false }: { booking: any; prominent?: boolean }) {
   const { remaining } = getPaymentSummary(booking);
   const canPay = booking.status === "confirmed" && remaining > 0 && booking.paymentStatus === "pending" && !booking.awaitingOfferAcceptance;
-  if (booking.status === "confirmed" && booking.awaitingOfferAcceptance) {
+  if (booking.awaitingOfferAcceptance) {
     return (
       <Link to={`/booking/${booking.id}/details`}>
         <Button size="sm" className={cn("gap-1.5 rounded-xl", prominent && "bg-amber-600 hover:bg-amber-700 text-white")}>
@@ -404,7 +404,7 @@ function BookingsSidebar({
     const { remaining } = getPaymentSummary(b);
     return b.status === "confirmed" && remaining > 0 && b.paymentStatus === "pending" && !b.awaitingOfferAcceptance;
   });
-  const offersToReview = activeBookings.filter((b) => b.status === "confirmed" && b.awaitingOfferAcceptance);
+  const offersToReview = activeBookings.filter((b) => b.awaitingOfferAcceptance);
   const toReview = historyPool.filter(
     (b) =>
       b.isReviewable &&

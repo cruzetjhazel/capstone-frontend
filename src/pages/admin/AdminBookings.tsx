@@ -62,6 +62,8 @@ interface BookingRecord {
     reason: string; state: string | null; reportedBy: "client" | "photographer";
     reportedAt: string | null; statement: string | null; deadline: string | null;
     disputedAt: string | null; disputeReason: string | null; adminNotes: string | null; canDecide: boolean;
+    evidence: { url: string; original_name: string }[]; disputeEvidence: { url: string; original_name: string }[];
+    resolvedAt: string | null; decidedBy: string | null;
   } | null;
   serviceTracking: ServiceTrackingStep[];
 }
@@ -172,7 +174,9 @@ export default function AdminBookings() {
   const [viewPayment, setViewPayment] = useState<BookingRecord | null>(null);
   const [cancelModal, setCancelModal] = useState<BookingRecord | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
   const [noShowNotes, setNoShowNotes] = useState("");
+  const [noShowError, setNoShowError] = useState("");
   const [isResolving, setIsResolving] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -274,7 +278,8 @@ export default function AdminBookings() {
     if (!cancelModal) return;
     setIsCancelling(true);
     try {
-      await api.post(`/admin/bookings/${cancelModal.rawId}/cancel`);
+      if (!cancelReason.trim()) { toast.error("Please enter a reason for cancelling."); return; }
+await api.post(`/admin/bookings/${cancelModal.rawId}/cancel`, { reason: cancelReason.trim() });
       toast.success(`Booking ${cancelModal.id} has been cancelled.`);
       setCancelModal(null);
       fetchBookings();
@@ -284,12 +289,23 @@ export default function AdminBookings() {
       setIsCancelling(false);
     }
   };
-    const resolveNoShow = async (decision: "upheld" | "overturned") => {
+      const resolveNoShow = async (decision: "upheld" | "overturned" | "inconclusive") => {
     if (!viewBooking) return;
+    if (noShowNotes.trim().length < 10) {
+      setNoShowError("Please write the reason for your decision (at least 10 characters).");
+      return;
+    }
+    setNoShowError("");
     setIsResolving(true);
     try {
-      await api.post(`/admin/bookings/${viewBooking.rawId}/non-completion/resolve`, { decision, notes: noShowNotes.trim() || undefined });
-      toast.success(decision === "upheld" ? "No-show confirmed. The booking is now marked as Not Completed." : "Report dismissed. The booking continues.");
+      await api.post(`/admin/bookings/${viewBooking.rawId}/non-completion/resolve`, { decision, notes: noShowNotes.trim() });
+      toast.success(
+        decision === "upheld"
+          ? "No-show confirmed. The booking is now marked as Not Completed."
+          : decision === "overturned"
+          ? "Report dismissed. The booking continues."
+          : "Marked as inconclusive. The booking continues."
+      );
       setNoShowNotes("");
       setViewBooking(null);
       fetchBookings();
@@ -488,7 +504,7 @@ export default function AdminBookings() {
 
                         {(b.status !== "Cancelled" && b.status !== "Completed" && b.status !== "Declined" && b.status !== "Expired" && b.status !== "Not Completed" && b.status !== "No Show") && (
                           <button
-                            onClick={() => setCancelModal(b)}
+                            onClick={() => { setCancelReason(""); setCancelModal(b); }}
                             title="Force Cancel (Admin Override)"
                             className="w-8 h-8 flex items-center justify-center rounded-lg text-destructive hover:bg-destructive/10 transition-colors"
                           >
@@ -559,9 +575,8 @@ export default function AdminBookings() {
               <Ban className="w-6 h-6" />
             </div>
             <h3 className="text-lg font-bold font-heading mb-2">Cancel Booking {cancelModal.id}?</h3>
-            <p className="text-sm text-muted-foreground mb-6">
-              Are you sure you want to administratively cancel this booking? This action updates the system status and payment record. No refund is processed automatically.
-            </p>
+            <p className="text-sm text-muted-foreground mb-3">This will cancel the booking and notify the client and the photographer. A reason is required.</p>
+              <textarea value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason for cancelling (required)" className="mb-4 w-full min-h-[80px] rounded-md border border-input bg-transparent px-3 py-2 text-sm" />
             <div className="flex items-center gap-3 w-full">
               <Button variant="outline" className="flex-1 rounded-xl" onClick={() => setCancelModal(null)} disabled={isCancelling}>
                 Keep Booking
@@ -766,37 +781,81 @@ export default function AdminBookings() {
                   </div>
                 </div>
               </div>
-                            {viewBooking.noShow && (
+                                          {viewBooking.noShow && (
                 <div>
                   <h3 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4" /> No-Show Review
+                    <AlertCircle className="w-4 h-4" /> No-Show Case
                   </h3>
                   <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 space-y-3">
                     <p className="text-sm font-semibold">
                       {viewBooking.noShow.reportedBy === "client" ? "The client reports the photographer did not show up." : "The photographer reports the client did not show up."}
                     </p>
                     {viewBooking.noShow.reportedAt && <p className="text-xs text-muted-foreground">Reported {new Date(viewBooking.noShow.reportedAt).toLocaleString()}</p>}
-                    {viewBooking.noShow.statement && <p className="text-sm bg-background p-3 rounded-lg border border-border">Statement: "{viewBooking.noShow.statement}"</p>}
-                    {viewBooking.noShow.disputeReason ? (
-                      <p className="text-sm bg-background p-3 rounded-lg border border-border">Dispute: "{viewBooking.noShow.disputeReason}"</p>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        {viewBooking.noShow.canDecide ? `No dispute yet. The other party can still send their side${viewBooking.noShow.deadline ? ` until ${new Date(viewBooking.noShow.deadline).toLocaleString()}` : ""}. You can decide now.` : "No dispute was submitted."}
-                      </p>
+
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Report</p>
+                      {viewBooking.noShow.statement && <p className="text-sm bg-background p-3 rounded-lg border border-border">{viewBooking.noShow.statement}</p>}
+                      <div className="flex flex-wrap gap-3">
+                        {(viewBooking.noShow.evidence ?? []).length === 0 && <span className="text-xs text-muted-foreground">No evidence attached.</span>}
+                        {(viewBooking.noShow.evidence ?? []).map((f) => (
+                          <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="text-xs text-primary underline">{f.original_name}</a>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Dispute</p>
+                      {viewBooking.noShow.disputeReason ? (
+                        <>
+                          <p className="text-sm bg-background p-3 rounded-lg border border-border">{viewBooking.noShow.disputeReason}</p>
+                          <div className="flex flex-wrap gap-3">
+                            {(viewBooking.noShow.disputeEvidence ?? []).length === 0 && <span className="text-xs text-muted-foreground">No evidence attached.</span>}
+                            {(viewBooking.noShow.disputeEvidence ?? []).map((f) => (
+                              <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="text-xs text-primary underline">{f.original_name}</a>
+                            ))}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          {viewBooking.noShow.canDecide
+                            ? "No dispute was sent and the dispute time has ended. Decide on the report's evidence."
+                            : viewBooking.noShow.deadline
+                            ? `No dispute yet. The other party can respond until ${new Date(viewBooking.noShow.deadline).toLocaleString()}. You can decide after they respond or when that time passes.`
+                            : "No dispute was sent."}
+                        </p>
+                      )}
+                    </div>
+
+                    {viewBooking.noShow.resolvedAt && (
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                          Decision: {viewBooking.noShow.state === "upheld" || viewBooking.noShow.state === "final" ? "Upheld" : viewBooking.noShow.state === "overturned" ? "Overturned" : "Inconclusive"}
+                        </p>
+                        {viewBooking.noShow.adminNotes && <p className="text-sm bg-background p-3 rounded-lg border border-border">{viewBooking.noShow.adminNotes}</p>}
+                        <p className="text-[11px] text-muted-foreground">
+                          {viewBooking.noShow.decidedBy ? `${viewBooking.noShow.decidedBy} · ` : ""}{new Date(viewBooking.noShow.resolvedAt).toLocaleString()}
+                        </p>
+                      </div>
                     )}
-                    {viewBooking.noShow.state === "upheld" && <p className="text-xs font-semibold text-red-600">Confirmed as a no-show.</p>}
+
                     {viewBooking.noShow.canDecide && (
-                      <div className="space-y-2">
+                      <div className="space-y-2 border-t border-amber-500/30 pt-3">
+                        <label className="text-xs font-semibold">
+                          Reason for your decision <span className="text-destructive">*</span>
+                        </label>
                         <textarea
                           className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm"
-                          rows={2}
-                          placeholder="Admin notes (optional)"
+                          rows={3}
+                          maxLength={1000}
+                          placeholder="Explain what the evidence shows. Both parties will see this."
                           value={noShowNotes}
                           onChange={(e) => setNoShowNotes(e.target.value)}
                         />
-                        <div className="flex gap-2">
-                          <Button size="sm" variant="destructive" disabled={isResolving} onClick={() => resolveNoShow("upheld")}>Confirm no-show</Button>
-                          <Button size="sm" variant="outline" disabled={isResolving} onClick={() => resolveNoShow("overturned")}>Dismiss report</Button>
+                        {noShowError && <p className="text-xs text-destructive">{noShowError}</p>}
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="sm" variant="destructive" disabled={isResolving} onClick={() => resolveNoShow("upheld")}>Upheld: no-show confirmed</Button>
+                          <Button size="sm" variant="outline" disabled={isResolving} onClick={() => resolveNoShow("overturned")}>Overturned: report not supported</Button>
+                          <Button size="sm" variant="outline" disabled={isResolving} onClick={() => resolveNoShow("inconclusive")}>Inconclusive: evidence not enough</Button>
                         </div>
                       </div>
                     )}

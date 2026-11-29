@@ -69,10 +69,14 @@ type RawStudioBooking = {
   cancellation_decided_at: string | null;
   non_completion_reason: string | null;
   non_completion_reported_by: number | null;
-  non_completion_state: "open" | "awaiting_admin" | "disputed" | "upheld" | "overturned" | "final" | null;
+  non_completion_state: "open" | "awaiting_admin" | "disputed" | "upheld" | "overturned" | "inconclusive" | "final" | null;
   non_completion_dispute_deadline_at: string | null;
   non_completion_dispute_reason: string | null;
   non_completion_admin_notes: string | null;
+  non_completion_statement: string | null;
+  non_completion_evidence: { url: string; original_name: string; mime_type: string }[] | null;
+  non_completion_dispute_evidence: { url: string; original_name: string; mime_type: string }[] | null;
+  non_completion_resolved_at: string | null;
   reschedule_request: {
     requested_event_date: string | null;
     requested_start_time: string | null;
@@ -84,7 +88,7 @@ type RawStudioBooking = {
   cancelled_by: "client" | "photographer" | "admin" | null;
   is_declined: boolean;
   modification_request: {
-    changes: { guest_count?: number | null; event_address?: string | null; special_requests?: string | null } | null;
+    changes: { guest_count?: number | null; event_address?: string | null; special_requests?: string | null; event_date?: string; start_time?: string } | null;
     decision: "approved" | "rejected" | null;
     decided_at: string | null;
     type: string;
@@ -219,17 +223,21 @@ export interface StudioBookingRecord {
   isDeclined: boolean;
   nonCompletionReason: string | null;
   nonCompletionReportedBy: number | null;
-  nonCompletionState: "open" | "awaiting_admin" | "disputed" | "upheld" | "overturned" | "final" | null;
+  nonCompletionState: "open" | "awaiting_admin" | "disputed" | "upheld" | "overturned" | "inconclusive" | "final" | null;
   nonCompletionDeadline: string | null;
   nonCompletionDisputeReason: string | null;
   nonCompletionAdminNotes: string | null;
+  nonCompletionStatement: string | null;
+  nonCompletionEvidence: { url: string; original_name: string; mime_type: string }[];
+  nonCompletionDisputeEvidence: { url: string; original_name: string; mime_type: string }[];
+  nonCompletionResolvedAt: string | null;
   hasActiveCancellationRequest: boolean;
   hasPendingRescheduleRequest: boolean;
   pendingReschedule: { eventDate: string; startTime: string; reason: string | null } | null;
   pendingModification: {
     type: string;
     reason: string;
-    changes: { guest_count?: number | null; event_address?: string | null; special_requests?: string | null };
+    changes: { guest_count?: number | null; event_address?: string | null; special_requests?: string | null; event_date?: string; start_time?: string };
   } | null;
   paymentPlan: "half" | "full" | null;
   paymentStatus: PhotographerPaymentStatus | null;
@@ -292,6 +300,10 @@ function toStudioBooking(raw: RawStudioBooking): StudioBookingRecord {
     nonCompletionDeadline: raw.non_completion_dispute_deadline_at,
     nonCompletionDisputeReason: raw.non_completion_dispute_reason,
     nonCompletionAdminNotes: raw.non_completion_admin_notes,
+    nonCompletionStatement: raw.non_completion_statement,
+    nonCompletionEvidence: raw.non_completion_evidence ?? [],
+    nonCompletionDisputeEvidence: raw.non_completion_dispute_evidence ?? [],
+    nonCompletionResolvedAt: raw.non_completion_resolved_at,
     hasActiveCancellationRequest: !!raw.cancellation_requested_at && !raw.cancellation_decision,
     hasPendingRescheduleRequest: !!raw.reschedule_request && !raw.reschedule_request.decision,
     pendingReschedule: raw.reschedule_request && !raw.reschedule_request.decision
@@ -382,8 +394,8 @@ export const photographerBookingService = {
     return toStudioBooking(res.data.data);
   },
 
-  rejectCancellation: async (id: string): Promise<StudioBookingRecord> => {
-    const res = await api.post(`/photographer/bookings/${id}/cancellation/reject`);
+  rejectCancellation: async (id: string, reason: string): Promise<StudioBookingRecord> => {
+    const res = await api.post(`/photographer/bookings/${id}/cancellation/reject`, { reason });
     return toStudioBooking(res.data.data);
   },
 
@@ -473,8 +485,11 @@ export const photographerBookingService = {
     return toStudioBooking(res.data.data);
   },
 
-  disputeNonCompletion: async (id: string, reason: string): Promise<StudioBookingRecord> => {
-    const res = await api.post(`/photographer/bookings/${id}/dispute-non-completion`, { reason });
+  disputeNonCompletion: async (id: string, reason: string, evidence: File[] = []): Promise<StudioBookingRecord> => {
+    const form = new FormData();
+    form.append("reason", reason);
+    evidence.forEach((file) => form.append("evidence[]", file));
+    const res = await api.post(`/photographer/bookings/${id}/dispute-non-completion`, form);
     return toStudioBooking(res.data.data);
   },
 

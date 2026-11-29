@@ -47,6 +47,7 @@ type RawBooking = {
   cancellation_requested_at: string | null;
   cancellation_decision: "approved" | "rejected" | null;
   cancellation_reason: string | null;
+  cancellation_decline_reason?: string | null;
   rejection_reason: string | null;
   cancelled_by: "client" | "photographer" | "admin" | null;
   is_declined: boolean;
@@ -71,17 +72,21 @@ type RawBooking = {
   modification_request: {
     type: string;
     reason: string;
-    changes: { guest_count?: number | null; event_address?: string | null; special_requests?: string | null } | null;
+    changes: { guest_count?: number | null; event_address?: string | null; special_requests?: string | null; event_date?: string; start_time?: string } | null;
     requested_at: string;
     decision: "approved" | "rejected" | null;
     decided_at: string | null;
   } | null;
   non_completion_reason: string | null;
   non_completion_reported_by: number | null;
-  non_completion_state: "open" | "awaiting_admin" | "disputed" | "upheld" | "overturned" | "final" | null;
+  non_completion_state: "open" | "awaiting_admin" | "disputed" | "upheld" | "overturned" | "inconclusive" | "final" | null;
   non_completion_dispute_deadline_at: string | null;
   non_completion_dispute_reason: string | null;
   non_completion_admin_notes: string | null;
+  non_completion_statement: string | null;
+  non_completion_evidence: { url: string; original_name: string; mime_type: string }[] | null;
+  non_completion_dispute_evidence: { url: string; original_name: string; mime_type: string }[] | null;
+  non_completion_resolved_at: string | null;
   is_reviewable: boolean;
   allowed_actions?: {
     can_modify: boolean;
@@ -287,6 +292,7 @@ function toBookingRecord(raw: RawBooking): BookingRecord {
     hasActiveRequest: !!raw.cancellation_requested_at && !raw.cancellation_decision,
     cancellationDecision: raw.cancellation_decision,
     cancellationReason: raw.cancellation_reason,
+    cancellationDeclineReason: raw.cancellation_decline_reason ?? null,
     rejectionReason: raw.rejection_reason,
     cancelledBy: raw.cancelled_by,
     isDeclined: raw.is_declined,
@@ -322,6 +328,10 @@ function toBookingRecord(raw: RawBooking): BookingRecord {
     nonCompletionDeadline: raw.non_completion_dispute_deadline_at,
     nonCompletionDisputeReason: raw.non_completion_dispute_reason,
     nonCompletionAdminNotes: raw.non_completion_admin_notes,
+    nonCompletionStatement: raw.non_completion_statement,
+    nonCompletionEvidence: raw.non_completion_evidence ?? [],
+    nonCompletionDisputeEvidence: raw.non_completion_dispute_evidence ?? [],
+    nonCompletionResolvedAt: raw.non_completion_resolved_at,
     isReviewable: raw.is_reviewable,
     allowedActions: raw.allowed_actions ?? null,
     rescheduleHistory: raw.reschedule_history ?? [],
@@ -487,6 +497,32 @@ async function apiMutate<T>(path: string, method: "POST" | "PATCH", body?: unkno
   return json.data as T;
 }
 
+// Same as apiMutate, but sends a multipart form (used when files are attached).
+async function apiMutateForm<T>(path: string, form: FormData): Promise<T> {
+  const token = getAuthToken();
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: form,
+    });
+  } catch {
+    throw new Error("Unable to connect to the server. Please check your connection and try again.");
+  }
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const messages = json.errors
+      ? Object.values(json.errors).map((msgs) => (msgs as string[]).join(", ")).join(" | ")
+      : "";
+    throw new Error(messages || json.message || `Request failed (${response.status}).`);
+  }
+  return json.data as T;
+}
+
 // Same as apiMutate, but preserves the top-level `message` alongside `data`
 // instead of unwrapping — needed where the UI shows the backend's message
 // (e.g. "Payment submitted and verified automatically").
@@ -566,8 +602,17 @@ export const bookingService = {
     return toBookingRecord(raw);
   },
 
-  reportNonCompletion: async (bookingId: string, reason: "photographer_no_show" | "client_no_show", notes?: string): Promise<BookingRecord> => {
-    const raw = await apiMutate<RawBooking>(`/client/bookings/${bookingId}/report-non-completion`, "POST", { reason, notes });
+  reportNonCompletion: async (
+    bookingId: string,
+    reason: "photographer_no_show" | "client_no_show",
+    notes?: string,
+    evidence: File[] = []
+  ): Promise<BookingRecord> => {
+    const form = new FormData();
+    form.append("reason", reason);
+    if (notes) form.append("notes", notes);
+    evidence.forEach((file) => form.append("evidence[]", file));
+    const raw = await apiMutateForm<RawBooking>(`/client/bookings/${bookingId}/report-non-completion`, form);
     return toBookingRecord(raw);
   },
 
@@ -600,7 +645,7 @@ export const bookingService = {
 
   requestModification: async (
     bookingId: string,
-    changes: { guest_count?: number; event_address?: string; special_requests?: string },
+    changes: { guest_count?: number; event_address?: string; special_requests?: string; event_date?: string; start_time?: string },
     reason: string
   ): Promise<BookingRecord> => {
     const raw = await apiMutate<RawBooking>(

@@ -67,7 +67,10 @@ export function useApproveCancellation() {
 }
 
 export function useRejectCancellation() {
-  return useBookingMutation((id: string) => photographerBookingService.rejectCancellation(id), (id) => id);
+  return useBookingMutation(
+    ({ id, reason }: { id: string; reason: string }) => photographerBookingService.rejectCancellation(id, reason),
+    ({ id }) => id
+  );
 }
 
 export function useAccommodateBooking() {
@@ -155,7 +158,8 @@ export function useReportClientNoShow() {
 
 export function useDisputeStudioNonCompletion() {
   return useBookingMutation(
-    ({ id, reason }: { id: string; reason: string }) => photographerBookingService.disputeNonCompletion(id, reason),
+    ({ id, reason, evidence }: { id: string; reason: string; evidence: File[] }) =>
+      photographerBookingService.disputeNonCompletion(id, reason, evidence),
     ({ id }) => id
   );
 }

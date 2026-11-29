@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { PhilippinePeso, CalendarDays, Star, ArrowUpRight, ArrowDownRight, Users, Loader2, Eye, Package as PackageIcon, Heart } from "lucide-react";
 import { DashboardLayout } from "@/components/DashboardLayout";
-import { AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { BarChart, Bar, PieChart, Pie, Cell, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import toast from "react-hot-toast";
 import api, { getApiErrorMessage } from "@/lib/api";
 
@@ -224,7 +224,7 @@ export default function StudioAnalytics() {
                       <k.icon className="w-5 h-5 text-primary" />
                     </div>
                   </div>
-                  {k.change !== null && (
+                  {k.change !== null && k.change !== "—" && (
                     <div className={`flex items-center gap-1 mt-3 text-xs font-medium ${k.up ? "text-green-600" : "text-red-500"}`}>
                       {k.up ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
                       {k.change}<span className="text-muted-foreground font-normal ml-1">vs last month</span>
@@ -236,18 +236,19 @@ export default function StudioAnalytics() {
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <div className="lg:col-span-2 bg-card rounded-xl card-shadow border border-border/50 p-6">
-                <h3 className="font-heading font-semibold mb-6">Revenue Trend</h3>
+                <h3 className="font-heading font-semibold mb-1">Monthly Revenue</h3>
+                <p className="text-xs text-muted-foreground mb-6">Total income recorded per month.</p>
                 <ResponsiveContainer width="100%" height={280}>
-                  <AreaChart data={data.monthly}>
+                  <BarChart data={data.monthly}>
                     <CartesianGrid strokeDasharray="3 3" stroke="hsl(25, 10%, 90%)" />
                     <XAxis dataKey="month" tick={{ fontSize: 12 }} />
-                    <YAxis tickFormatter={(val) => `₱${val / 1000}k`} tick={{ fontSize: 12 }} />
+                    <YAxis tickFormatter={(val) => formatPHP(val)} tick={{ fontSize: 12 }} />
                     <Tooltip
                       contentStyle={{ borderRadius: 8, fontSize: 13 }}
                       formatter={(value: number) => [formatPHP(value), "Revenue"]}
                     />
-                    <Area type="monotone" dataKey="revenue" stroke="hsl(25, 55%, 35%)" fill="hsl(25, 55%, 35%)" fillOpacity={0.15} strokeWidth={2} />
-                  </AreaChart>
+                    <Bar dataKey="revenue" fill="hsl(25, 55%, 35%)" radius={[6, 6, 0, 0]} />
+                  </BarChart>
                 </ResponsiveContainer>
               </div>
 
@@ -283,12 +284,13 @@ export default function StudioAnalytics() {
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-card rounded-xl card-shadow border border-border/50 p-6">
-                <h3 className="font-heading font-semibold mb-6">Bookings per Month</h3>
+                <h3 className="font-heading font-semibold mb-1">Bookings per Month</h3>
+                <p className="text-xs text-muted-foreground mb-6">Number of bookings per month.</p>
                 <ResponsiveContainer width="100%" height={240}>
                   <BarChart data={data.monthly}>
                     <CartesianGrid strokeDasharray="3 3" stroke="hsl(25, 10%, 90%)" />
                     <XAxis dataKey="month" tick={{ fontSize: 12 }} />
-                    <YAxis tick={{ fontSize: 12 }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                     <Tooltip contentStyle={{ borderRadius: 8, fontSize: 13 }} />
                     <Bar dataKey="bookings" fill="hsl(35, 80%, 56%)" radius={[6, 6, 0, 0]} />
                   </BarChart>

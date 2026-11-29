@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, Link } from "react-router-dom";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { 
   Search, Filter, ShieldAlert, AlertTriangle, 
@@ -14,8 +14,8 @@ import api, { getApiErrorMessage } from "@/lib/api";
 import { AdminStatCard } from "@/components/AdminStatCard";
 
 // --- Types aligned with the real backend (Report / ReportNote models) ---
-type ReportStatus = "submitted" | "under_review" | "resolved" | "closed";
-type ReportSeverity = "low" | "medium" | "high" | "urgent";
+type ReportStatus = "submitted" | "under_review" | "upheld" | "dismissed" | "closed";
+
 
 interface AdminReportNote {
   date: string | null;
@@ -33,13 +33,16 @@ interface AdminReport {
   referenceId: string;
   referenceLabel: string | null;
   reason: string;
-  severity: ReportSeverity;
-  severityLabel: string;
   details: string;
   expectedOutcome: string; // already human-labeled by the backend
   status: ReportStatus;
   attachments: string[];
   adminNotes: AdminReportNote[];
+  reportedUserName: string | null;
+  response: string | null;
+  responseDeadline: string | null;
+  canDecide: boolean;
+  relatedReports: { id: string; rawId: number; reporterName: string; reason: string; status: ReportStatus; response: string | null }[];
 }
 
 function fromApi(raw: any): AdminReport {
@@ -53,12 +56,16 @@ function fromApi(raw: any): AdminReport {
     referenceId: raw.referenceId,
     referenceLabel: raw.referenceLabel ?? null,
     reason: raw.reason,
-    severity: raw.severity,
-    severityLabel: raw.severityLabel,
+
     details: raw.details,
     expectedOutcome: raw.expectedOutcome,
     status: raw.status,
     attachments: raw.attachments ?? [],
+    reportedUserName: raw.reportedUserName ?? null,
+    response: raw.response ?? null,
+    responseDeadline: raw.responseDeadline ?? null,
+    canDecide: raw.canDecide ?? true,
+    relatedReports: raw.relatedReports ?? [],
     adminNotes: (raw.adminNotes ?? []).map((n: any) => ({
       date: n.date,
       note: n.note,
@@ -86,19 +93,25 @@ function unwrapList(payload: any): any[] {
 
 const ITEMS_PER_PAGE = 10;
 
+// A report moves forward only: Submitted → Under Review → Resolved or Closed.
+const STATUS_NEXT: Record<ReportStatus, ReportStatus[]> = {
+  submitted: ["under_review"],
+  under_review: ["upheld", "dismissed", "closed"],
+  upheld: [],
+  dismissed: [],
+  closed: [],
+};
+const isFinalStatus = (s: ReportStatus) => s === "upheld" || s === "dismissed" || s === "closed";
+
 const STATUS_CONFIG: Record<ReportStatus, { label: string; color: string; icon: any }> = {
   submitted: { label: "Submitted", color: "text-amber-600 bg-amber-50 border-amber-200 dark:bg-amber-950/30 dark:border-amber-900/50", icon: Clock },
   under_review: { label: "Under Review", color: "text-blue-600 bg-blue-50 border-blue-200 dark:bg-blue-950/30 dark:border-blue-900/50", icon: Search },
-  resolved: { label: "Resolved", color: "text-emerald-600 bg-emerald-50 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-900/50", icon: CheckCircle2 },
+  upheld: { label: "Upheld", color: "text-emerald-600 bg-emerald-50 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-900/50", icon: CheckCircle2 },
+  dismissed: { label: "Dismissed", color: "text-slate-600 bg-slate-50 border-slate-200 dark:bg-slate-950/30 dark:border-slate-900/50", icon: AlertCircle },
   closed: { label: "Closed", color: "text-muted-foreground bg-muted border-border", icon: AlertCircle },
 };
 
-const SEVERITY_CONFIG: Record<ReportSeverity, { color: string }> = {
-  low: { color: "text-slate-600 bg-slate-100 dark:bg-slate-900" },
-  medium: { color: "text-blue-600 bg-blue-100 dark:bg-blue-900/50" },
-  high: { color: "text-orange-600 bg-orange-100 dark:bg-orange-900/50" },
-  urgent: { color: "text-red-600 bg-red-100 dark:bg-red-900/50 animate-pulse" },
-};
+
 
 // Shown only for "No-show dispute" reports that are still open. Calls
 // POST /admin/bookings/{id}/non-completion/resolve (the report's referenceId
@@ -110,7 +123,7 @@ function NoShowResolvePanel({ report, onResolved }: { report: AdminReport; onRes
 
   const isNoShowDispute = report.reason === "No-show dispute" && /^\d+$/.test(report.referenceId);
   if (!isNoShowDispute) return null;
-  if (report.status === "resolved" || report.status === "closed") return null;
+  if (isFinalStatus(report.status)) return null;
 
   const decide = async (decision: "upheld" | "overturned") => {
     setPending(null);
@@ -121,7 +134,7 @@ function NoShowResolvePanel({ report, onResolved }: { report: AdminReport; onRes
         decision,
         notes: notes.trim() || undefined,
       });
-      toast.success(decision === "upheld" ? "Report upheld." : "Report overturned.");
+      toast.success(decision === "upheld" ? "Report upheld." : "Report dismissed.");
       onResolved();
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Couldn't resolve this dispute."));
@@ -138,7 +151,7 @@ function NoShowResolvePanel({ report, onResolved }: { report: AdminReport; onRes
           <div className="fixed inset-0 z-[70] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4 animate-in fade-in">
             <div className="bg-card w-full max-w-sm rounded-2xl border border-border shadow-2xl p-6 space-y-4">
               <h3 className="text-lg font-bold font-heading">
-                {pending === "upheld" ? "Uphold this report?" : "Overturn this report?"}
+                {pending === "upheld" ? "Uphold this report?" : "Dismiss this report?"}
               </h3>
               <p className="text-sm text-muted-foreground leading-relaxed">
                 {pending === "upheld"
@@ -148,14 +161,14 @@ function NoShowResolvePanel({ report, onResolved }: { report: AdminReport; onRes
               <div className="flex justify-end gap-2">
                 <Button size="sm" variant="outline" onClick={() => setPending(null)}>Back</Button>
                 <Button size="sm" variant={pending === "upheld" ? "destructive" : "default"} onClick={() => decide(pending)}>
-                  {pending === "upheld" ? "Yes, uphold" : "Yes, overturn"}
+                  {pending === "upheld" ? "Yes, uphold" : "Yes, dismiss"}
                 </Button>
               </div>
             </div>
           </div>
         )}
         <p className="text-xs text-muted-foreground mt-0.5">
-          Uphold keeps the booking as Not Completed. Overturn restores it to Confirmed. Refunds are still recorded separately from the Payments page.
+          Uphold keeps the booking as Not Completed. Dismiss restores it to Confirmed. Refunds are still recorded separately from the Payments page.
         </p>
       </div>
       <textarea
@@ -168,7 +181,7 @@ function NoShowResolvePanel({ report, onResolved }: { report: AdminReport; onRes
       />
       <div className="flex gap-2 justify-end">
         <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setPending("overturned")}>
-          {busy === "overturned" ? "Overturning…" : "Overturn report"}
+          {busy === "overturned" ? "Dismissing…" : "Dismiss report"}
         </Button>
         <Button size="sm" variant="destructive" disabled={busy !== null} onClick={() => setPending("upheld")}>
           {busy === "upheld" ? "Upholding…" : "Uphold report"}
@@ -183,11 +196,11 @@ export default function AdminReports() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
-  const [stats, setStats] = useState({ total: 0, submitted: 0, under_review: 0, resolved: 0, closed: 0 });
+  const [stats, setStats] = useState({ total: 0, submitted: 0, under_review: 0, upheld: 0, dismissed: 0, closed: 0 });
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [severityFilter, setSeverityFilter] = useState("all");
+
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
@@ -197,6 +210,7 @@ export default function AdminReports() {
   const [isConfirmingStatus, setIsConfirmingStatus] = useState(false);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [newNote, setNewNote] = useState("");
+  const [finalMessage, setFinalMessage] = useState("");
   const [isAddingNote, setIsAddingNote] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -229,7 +243,7 @@ export default function AdminReports() {
         per_page: ITEMS_PER_PAGE,
         page: currentPage,
         status: statusFilter !== "all" ? statusFilter : undefined,
-        severity: severityFilter !== "all" ? severityFilter : undefined,
+
         search: searchQuery || undefined,
       },
     })
@@ -251,7 +265,7 @@ export default function AdminReports() {
   useEffect(() => {
     fetchReports();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, severityFilter, currentPage]);
+  }, [statusFilter, currentPage]);
 
   // Debounce free-text search so it doesn't fire a request per keystroke.
   useEffect(() => {
@@ -269,20 +283,34 @@ export default function AdminReports() {
       setEditingStatus(selectedReport.status);
       setIsConfirmingStatus(false);
       setNewNote("");
+      setFinalMessage("");
     }
   }, [selectedReport?.rawId]);
 
   const handleUpdateStatus = async () => {
     if (!selectedReport) return;
+    if (isFinalStatus(editingStatus)) {
+      if (!selectedReport.canDecide) {
+        toast.error("The reported party can still respond. A final decision is possible after they respond or when their time ends.");
+        setIsConfirmingStatus(false);
+        return;
+      }
+      if (!finalMessage.trim()) {
+        toast.error("Please write the final message for both parties.");
+        return;
+      }
+    }
     setIsUpdatingStatus(true);
     try {
       const res = await api.patch(`/admin/reports/${selectedReport.rawId}/status`, {
         status: editingStatus,
+        message: finalMessage.trim() || undefined,
       });
       const updated = fromApi(unwrapObject(res.data));
       setSelectedReport(updated);
       setReports((prev) => prev.map((r) => (r.rawId === updated.rawId ? updated : r)));
       setIsConfirmingStatus(false);
+      setFinalMessage("");
       toast.success(`Report ${updated.id} status updated to ${STATUS_CONFIG[updated.status].label}`);
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Couldn't update the report status."));
@@ -304,9 +332,9 @@ export default function AdminReports() {
       setSelectedReport(updated);
       setReports((prev) => prev.map((r) => (r.rawId === updated.rawId ? updated : r)));
       setNewNote("");
-      toast.success("Internal note added securely.");
+      toast.success("Message sent to both parties.");
     } catch (err) {
-      toast.error(getApiErrorMessage(err, "Couldn't add that note."));
+      toast.error(getApiErrorMessage(err, "Couldn't send that message."));
     } finally {
       setIsAddingNote(false);
     }
@@ -330,11 +358,12 @@ export default function AdminReports() {
         </div>
 
         {/* Summary Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           {[
             { label: "Submitted", value: stats.submitted, icon: Clock, color: "bg-amber-500/10 text-amber-600" },
             { label: "Under Review", value: stats.under_review, icon: Search, color: "bg-blue-500/10 text-blue-600" },
-            { label: "Resolved", value: stats.resolved, icon: CheckCircle2, color: "bg-emerald-500/10 text-emerald-600" },
+            { label: "Upheld", value: stats.upheld, icon: CheckCircle2, color: "bg-emerald-500/10 text-emerald-600" },
+            { label: "Dismissed", value: stats.dismissed, icon: AlertCircle, color: "bg-slate-500/10 text-slate-600" },
             { label: "Closed", value: stats.closed, icon: AlertCircle, color: "bg-muted text-muted-foreground" },
           ].map((s) => (
             <AdminStatCard key={s.label} label={s.label} value={s.value.toLocaleString()} icon={s.icon} color={s.color} />
@@ -362,24 +391,13 @@ export default function AdminReports() {
                 <option value="all">All Statuses</option>
                 <option value="submitted">Submitted</option>
                 <option value="under_review">Under Review</option>
-                <option value="resolved">Resolved</option>
+                <option value="upheld">Upheld</option>
+                <option value="dismissed">Dismissed</option>
                 <option value="closed">Closed</option>
               </select>
             </div>
             
-            <div className="w-full sm:w-auto">
-              <select
-                value={severityFilter}
-                onChange={(e) => { setSeverityFilter(e.target.value); setCurrentPage(1); }}
-                className="h-10 w-full sm:w-auto rounded-xl border border-input bg-card px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
-              >
-                <option value="all">All Severities</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </select>
-            </div>
+
           </div>
         </div>
 
@@ -393,7 +411,7 @@ export default function AdminReports() {
                   <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Reporter</th>
                   <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Report Type / Reference</th>
                   <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Reason</th>
-                  <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Severity</th>
+
                   <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Status</th>
                   <th className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground text-center">Action</th>
                 </tr>
@@ -432,11 +450,7 @@ export default function AdminReports() {
                         <div className="text-xs text-muted-foreground font-mono mt-0.5">{report.referenceLabel ?? report.referenceId}</div>
                       </td>
                       <td className="px-4 py-3 max-w-[200px] truncate" title={report.reason}>{report.reason}</td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider ${SEVERITY_CONFIG[report.severity].color}`}>
-                          {report.severityLabel}
-                        </span>
-                      </td>
+
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border flex items-center gap-1.5 w-max ${STATUS_CONFIG[report.status].color}`}>
                           <StatusIcon className="w-3.5 h-3.5" />
@@ -509,9 +523,6 @@ export default function AdminReports() {
               <div>
                 <h3 className="text-xl font-heading font-bold flex items-center gap-2">
                   Report {selectedReport.id}
-                  <span className={`ml-2 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${SEVERITY_CONFIG[selectedReport.severity].color}`}>
-                    {selectedReport.severityLabel}
-                  </span>
                 </h3>
                 <p className="text-sm text-muted-foreground mt-1">
                   Submitted on {selectedReport.date ? new Date(selectedReport.date).toLocaleString() : "—"}
@@ -575,14 +586,66 @@ export default function AdminReports() {
                   </div>
                 </div>
 
-                <NoShowResolvePanel
-                  key={selectedReport.rawId}
-                  report={selectedReport}
-                  onResolved={() => {
-                    setSelectedReport((prev) => (prev ? { ...prev, status: "resolved" } : prev));
-                    fetchReports();
-                  }}
-                />
+                {/* The reported party's side */}
+                {selectedReport.reportedUserName && (
+                  <div>
+                    <h4 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-4 flex items-center gap-2">
+                      <User className="w-4 h-4" /> Reported Party: {selectedReport.reportedUserName}
+                    </h4>
+                    <div className="bg-background rounded-xl p-5 border border-border/60 shadow-sm text-sm">
+                      {selectedReport.response ? (
+                        <p className="leading-relaxed">{selectedReport.response}</p>
+                      ) : selectedReport.responseDeadline && new Date(selectedReport.responseDeadline) > new Date() ? (
+                        <p className="text-muted-foreground">
+                          No response yet. They can respond until {new Date(selectedReport.responseDeadline).toLocaleString()}.
+                        </p>
+                      ) : (
+                        <p className="text-muted-foreground">No response was sent. Decide with the information available.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Other reports on the same booking */}
+                {selectedReport.relatedReports.length > 0 && (
+                  <div>
+                    <h4 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-4 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4" /> Other Reports on This {selectedReport.reportType === "Payments" ? "Payment" : "Booking"}
+                    </h4>
+                    <div className="space-y-3">
+                      {selectedReport.relatedReports.map((r) => (
+                        <div key={r.rawId} className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 text-sm space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="font-mono font-bold text-primary text-xs">{r.id}</span>
+                            <span className="text-xs text-muted-foreground">
+                              Filed by {r.reporterName} · {STATUS_CONFIG[r.status].label}
+                            </span>
+                          </div>
+                          <p className="font-semibold">{r.reason}</p>
+                          {r.response && (
+                            <p className="text-muted-foreground">
+                              <span className="font-semibold text-foreground">Response:</span> {r.response}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                                {selectedReport.reason === "No-show dispute" && /^\d+$/.test(selectedReport.referenceId) && (
+                  <div className="bg-destructive/5 border border-destructive/20 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-xs text-muted-foreground">
+                      This is a dispute on a no-show report. The full case record, the evidence from both sides and the decision are on the booking.
+                    </p>
+                    <Link
+                      to={`/admin/bookings?open=${selectedReport.referenceId}`}
+                      className="inline-flex items-center justify-center rounded-md bg-primary px-3 h-8 text-xs font-semibold text-primary-foreground shrink-0"
+                    >
+                      Open no-show case
+                    </Link>
+                  </div>
+                )}
 
                 {/* Evidence Section */}
                 <div>
@@ -625,10 +688,9 @@ export default function AdminReports() {
                         }}
                         className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
                       >
-                        <option value="submitted">Submitted</option>
-                        <option value="under_review">Under Review</option>
-                        <option value="resolved">Resolved</option>
-                        <option value="closed">Closed</option>
+                        {[selectedReport.status, ...STATUS_NEXT[selectedReport.status]].map((s) => (
+                          <option key={s} value={s}>{STATUS_CONFIG[s].label}</option>
+                        ))}
                       </select>
                     </div>
                     
@@ -645,7 +707,7 @@ export default function AdminReports() {
                 {/* Internal Notes / Timeline */}
                 <div className="flex-1 flex flex-col min-h-[350px]">
                   <h4 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-4 flex items-center gap-2">
-                    <MessageSquare className="w-4 h-4" /> Internal Notes
+                    <MessageSquare className="w-4 h-4" /> Messages to the parties
                   </h4>
                   <div className="flex-1 bg-background rounded-xl border border-border/60 shadow-sm flex flex-col overflow-hidden">
                     
@@ -654,7 +716,7 @@ export default function AdminReports() {
                       {selectedReport.adminNotes.length === 0 ? (
                         <div className="h-full flex flex-col items-center justify-center text-muted-foreground space-y-2 opacity-50">
                           <MessageSquare className="w-8 h-8" />
-                          <p className="text-xs">No internal notes yet.</p>
+                          <p className="text-xs">No messages yet.</p>
                         </div>
                       ) : (
                         selectedReport.adminNotes.map((note, idx) => (
@@ -674,20 +736,20 @@ export default function AdminReports() {
                     {/* Add Note Form */}
                     <form onSubmit={handleAddNote} className="p-4 bg-muted/30 border-t border-border/60 flex gap-2">
                       <Input 
-                        placeholder="Type a secure internal note..." 
+                        placeholder="Write a message to both parties..." 
                         value={newNote}
                         onChange={(e) => setNewNote(e.target.value)}
                         className="h-10 text-sm bg-background"
-                        disabled={isAddingNote}
+                        disabled={isAddingNote || isFinalStatus(selectedReport.status)}
                       />
                       <Button 
                         type="submit" 
                         size="sm" 
                         className="h-10 px-4 shrink-0 gap-2"
-                        disabled={!newNote.trim() || isAddingNote}
+                        disabled={!newNote.trim() || isAddingNote || isFinalStatus(selectedReport.status)}
                       >
                         {isAddingNote ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                        <span className="hidden sm:inline">Add Note</span>
+                        <span className="hidden sm:inline">Send</span>
                       </Button>
                     </form>
                   </div>
@@ -708,6 +770,21 @@ export default function AdminReports() {
                       Are you sure you want to change the status of <span className="font-mono font-bold text-foreground">{selectedReport.id}</span> to <span className="font-bold text-foreground">{STATUS_CONFIG[editingStatus].label}</span>?
                     </p>
                   </div>
+                  {isFinalStatus(editingStatus) && (
+                    <div className="space-y-1.5 text-left">
+                      <label className="text-xs font-semibold">
+                        Final message to both parties <span className="text-destructive">*</span>
+                      </label>
+                      <textarea
+                        value={finalMessage}
+                        onChange={(e) => setFinalMessage(e.target.value)}
+                        rows={3}
+                        maxLength={2000}
+                        placeholder="Explain the decision and what was done (for example, booking cancelled or refund recorded)."
+                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      />
+                    </div>
+                  )}
                   <div className="flex gap-3 pt-4">
                     <Button 
                       variant="outline" 

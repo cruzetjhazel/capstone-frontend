@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useRole } from "@/contexts/RoleContext";
 import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import toast from "react-hot-toast";
-import { reportService, getApiErrorMessage, type ReportTarget, type ReportSeverity, type ReportRequestedAction } from "@/services/reportService";
+import { reportService, getApiErrorMessage, type ReportTarget, type ReportRequestedAction } from "@/services/reportService";
 import { useQuery } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,7 @@ import {
 
 // One style for every input/select so the whole form lines up.
 const FIELD_CLASS =
-  "flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:!bg-background/40 disabled:!text-muted-foreground disabled:opacity-70";
+  "flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:!bg-muted disabled:!text-muted-foreground disabled:opacity-70";
 const LABEL_CLASS = "text-xs font-semibold flex items-center justify-between min-h-[16px]";
 const ATTACHMENT_MAX_FILES = 3;
 const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
@@ -28,7 +28,7 @@ const ATTACHMENT_EXTENSIONS = ["png", "jpg", "jpeg", "pdf"];
 // The booking list keeps "Photographer no-show (didn't appear)" exactly, because the no-show shortcut pre-selects it.
 const CLIENT_REASONS: Record<string, string[]> = {
   studio: ["Unresponsive photographer", "Misleading information", "Unprofessional behavior", "Suspected scam / fraud", "Other"],
-  booking: ["Photographer no-show (didn't appear)", "Service not delivered", "Booking dispute", "Incorrect booking details", "Other"],
+  booking: ["Service not delivered", "Booking dispute", "Incorrect booking details", "Other"],
   payment: ["Payment not reflected", "Incorrect amount", "Duplicate payment", "Refund concern", "Other"],
   bug: ["Technical error", "Page not working", "Submission problem", "Other"],
   other: ["Other"],
@@ -68,6 +68,9 @@ export default function ReportProblem() {
   
   // URL Pre-fill Logic (System Requirement: Pre-populated booking reference)
   const [prefilledBooking, setPrefilledBooking] = useState<string | null>(searchParams.get("bookingId"));
+  // From a photographer profile: ?photographerId=5&photographerName=Name
+  const prefilledPhotographerId = searchParams.get("photographerId");
+  const prefilledPhotographerName = searchParams.get("photographerName");
   // Client protection: a booking's "Report a no-show" button links here with
   // ?bookingId=X&noShow=1 — this pre-selects the no-show reason and a
   // refund request so the client doesn't have to hunt through the generic
@@ -84,12 +87,12 @@ export default function ReportProblem() {
   const [referenceNumber, setReferenceNumber] = useState("");
   
   // Field State
-  const [target, setTarget] = useState(prefilledBooking ? "booking" : isChangeRequest ? "other" : "");
+  const [target, setTarget] = useState(prefilledBooking ? "booking" : prefilledPhotographerId ? "studio" : isChangeRequest ? "other" : "");
   const [reason, setReason] = useState(
     isNoShowShortcut ? "Photographer no-show (didn't appear)" : isChangeRequest ? "Other" : ""
   );
   const [otherReason, setOtherReason] = useState(isChangeRequest ? `${changeLabel} change request` : "");
-  const [referenceId, setReferenceId] = useState(prefilledBooking || "");
+  const [referenceId, setReferenceId] = useState(prefilledBooking || prefilledPhotographerId || "");
   const [details, setDetails] = useState(
     isChangeRequest
       ? `I would like to change my registered ${changeLabel.toLowerCase()}.\n\nNew ${changeLabel.toLowerCase()}: \nReason for the change: `
@@ -101,7 +104,11 @@ export default function ReportProblem() {
 
   // --- Client record pickers (clients only; photographers keep the typed field) ---
   const isClientReporter = role !== "studio";
-  const [referenceOption, setReferenceOption] = useState<PickerOption | null>(null);
+  const [referenceOption, setReferenceOption] = useState<PickerOption | null>(
+    prefilledPhotographerId
+      ? { value: prefilledPhotographerId, label: prefilledPhotographerName ?? "Selected photographer", description: "Photographer" }
+      : null,
+  );
   const [photographerQuery, setPhotographerQuery] = useState("");
   const [debouncedPhotographerQuery, setDebouncedPhotographerQuery] = useState("");
 
@@ -124,9 +131,35 @@ export default function ReportProblem() {
   const { data: photographerResults = [], isFetching: photographersLoading } = useQuery({
     queryKey: ["report-photographers", debouncedPhotographerQuery],
     queryFn: async () =>
-      (await api.get("/client/reports/photographers", { params: { search: debouncedPhotographerQuery || undefined } }))
+      (await api.get(`/${role === "studio" ? "photographer" : "client"}/reports/photographers`, { params: { search: debouncedPhotographerQuery || undefined } }))
         .data.data as { id: number; name: string; type: string; avatar?: string | null }[],
-    enabled: isClientReporter && target === "studio",
+    enabled: target === "studio",
+    staleTime: 60_000,
+  });
+
+  // Photographers pick from their own records too. The server checks the same rules.
+  const isPhotographerReporter = role === "studio";
+  const { data: photographerBookings = [], isLoading: pBookingsLoading } = useQuery({
+    queryKey: ["photographer-report-bookings"],
+    queryFn: async () =>
+      (await api.get("/photographer/reports/bookings")).data.data as {
+        id: number; client_name: string; event_type: string; event_date: string; status: string;
+      }[],
+    enabled: isPhotographerReporter && target === "booking",
+    staleTime: 30_000,
+  });
+  const { data: photographerPayments = [], isLoading: pPaymentsLoading } = useQuery({
+    queryKey: ["photographer-report-payments"],
+    queryFn: async () => (await api.get("/photographer/reports/payments")).data.data as ClientPaymentRow[],
+    enabled: isPhotographerReporter && target === "payment",
+    staleTime: 30_000,
+  });
+  const { data: clientResults = [], isFetching: clientsLoading } = useQuery({
+    queryKey: ["report-clients", debouncedPhotographerQuery],
+    queryFn: async () =>
+      (await api.get("/photographer/reports/clients", { params: { search: debouncedPhotographerQuery || undefined } }))
+        .data.data as { id: number; name: string }[],
+    enabled: isPhotographerReporter && target === "client",
     staleTime: 60_000,
   });
 
@@ -170,22 +203,78 @@ export default function ReportProblem() {
   }));
   const prefilledOption = prefilledBooking ? bookingOptions.find((o) => o.value === prefilledBooking) ?? null : null;
 
+  const pBookingOptions: PickerOption[] = photographerBookings.map((b) => ({
+    value: String(b.id),
+    label: `${bookingRef(b.id)} · ${b.client_name}`,
+    description: `${titleCase(String(b.event_type))} · ${formatShortDate(b.event_date)}`,
+    avatarUrl: null,
+    avatarName: b.client_name,
+    badge: titleCase(String(b.status)),
+    badgeTone: toneFor(String(b.status)),
+  }));
+  const pPaymentOptions: PickerOption[] = photographerPayments.map((p) => ({
+    value: String(p.id),
+    label: `${p.reference_number ?? `Payment #${p.id}`} · ${formatPeso(p.amount)}`,
+    description: `${bookingRef(p.booking_id)} · ${formatShortDate(p.payment_date)}`,
+    avatarUrl: null,
+    badge: PAYMENT_STATUS_LABELS[p.matching_status] ?? titleCase(p.matching_status),
+    badgeTone: toneFor(p.matching_status),
+  }));
+  const clientOptions: PickerOption[] = clientResults.map((c) => ({
+    value: String(c.id),
+    label: c.name,
+    description: "Client",
+    avatarUrl: null,
+    avatarName: c.name,
+  }));
+
   const handleRecordSelect = (opt: PickerOption | null) => {
     setReferenceOption(opt);
     setReferenceId(opt?.value ?? "");
   };
 
-  const pickerConfig =
+    const pickerConfig =
     target === "booking"
-      ? { options: bookingOptions, loading: bookingsLoading, placeholder: "Select a booking", searchPlaceholder: "Search by photographer, event or date...", emptyText: "No bookings found." }
+      ? {
+          options: isPhotographerReporter ? pBookingOptions : bookingOptions,
+          loading: isPhotographerReporter ? pBookingsLoading : bookingsLoading,
+          placeholder: "Select a booking",
+          searchPlaceholder: isPhotographerReporter ? "Search by client, event or date..." : "Search by photographer, event or date...",
+          emptyText: "No bookings found.",
+        }
       : target === "payment"
-      ? { options: paymentOptions, loading: paymentsLoading, placeholder: "Select a payment", searchPlaceholder: "Search by reference or amount...", emptyText: "No payments found." }
-      : { options: photographerOptions, loading: photographersLoading, placeholder: "Search for a photographer", searchPlaceholder: "Type a name...", emptyText: "No photographer found.", onSearchChange: setPhotographerQuery, showAvatar: true };
-
+      ? {
+          options: isPhotographerReporter ? pPaymentOptions : paymentOptions,
+          loading: isPhotographerReporter ? pPaymentsLoading : paymentsLoading,
+          placeholder: "Select a payment",
+          searchPlaceholder: "Search by reference or amount...",
+          emptyText: "No payments found.",
+        }
+      : target === "client"
+      ? {
+          options: clientOptions,
+          loading: clientsLoading,
+          placeholder: "Search for a client",
+          searchPlaceholder: "Type a name...",
+          emptyText: "No client found. You can only report a client who has booked you.",
+          onSearchChange: setPhotographerQuery,
+          showAvatar: true,
+        }
+      : {
+          options: photographerOptions,
+          loading: photographersLoading,
+          placeholder: "Search for a photographer",
+          searchPlaceholder: "Type a name...",
+          emptyText: "No photographer found.",
+          onSearchChange: setPhotographerQuery,
+          showAvatar: true,
+        };
+        
   // System Requirement: Dynamic Target Options based on Role (Studio/Freelancer vs Client)
   const targetOptions = role === "studio"
     ? [
         { value: "client", label: "Client" },
+        { value: "studio", label: "Photographer" },
         { value: "booking", label: "Booking" },
         { value: "payment", label: "Payment" },
         { value: "bug", label: "Platform Bug" },
@@ -204,9 +293,16 @@ export default function ReportProblem() {
     if (role !== "studio") return CLIENT_REASONS[target] ?? ["Other"];
     switch (target) {
       case "client":
+        return [
+          "Client did not attend (no-show)",
+          "Unresponsive",
+          "Harassment / Inappropriate behavior",
+          "Suspected scam / fraud",
+          "Other"
+        ];
       case "studio":
         return [
-          "Didn't appear (No-show)",
+
           "Unresponsive",
           "Harassment / Inappropriate behavior",
           "Suspected scam / fraud",
@@ -214,7 +310,7 @@ export default function ReportProblem() {
         ];
       case "booking":
         return [
-          "Photographer no-show (didn't appear)",
+
           "Fake booking",
           "Unfair cancellation",
           "Severe quality issues",
@@ -243,33 +339,26 @@ export default function ReportProblem() {
   };
 
   // Requirement: Auto-hide and dynamically name the reference field
-  const showReferenceField = isClientReporter
-    ? ["booking", "payment", "studio"].includes(target)
-    : ["booking", "payment", "client", "studio"].includes(target);
+    const showReferenceField = ["booking", "payment", "client", "studio"].includes(target);
   // Booking was already required by the backend; clients must also pick the photographer they report.
-  const isRecordRequired = isClientReporter && (target === "booking" || target === "studio");
-  const getReferenceLabel = () => {
-    if (isClientReporter) {
-      if (target === "booking") return "Booking";
-      if (target === "payment") return "Payment";
-      if (target === "studio") return "Photographer";
-    }
-    if (target === "booking") return "Booking ID";
-    if (target === "payment") return "Transaction ID";
-    if (target === "client" || target === "studio") return "User ID";
-    return "Reference ID";
+  const isRecordRequired = showReferenceField;
+    const getReferenceLabel = () => {
+    if (target === "booking") return "Booking";
+    if (target === "payment") return "Payment";
+    if (target === "client") return "Client";
+    return "Photographer";
   };
 
   // Reset dependent fields when target changes
   useEffect(() => {
-    if (!prefilledBooking && !isNoShowShortcut && !isChangeRequest) {
+    if (!prefilledBooking && !prefilledPhotographerId && !isNoShowShortcut && !isChangeRequest) {
       setReason("");
       setOtherReason("");
       setReferenceId("");
       setReferenceOption(null);
       setPhotographerQuery("");
     }
-  }, [target, prefilledBooking, isNoShowShortcut, isChangeRequest]);
+  }, [target, prefilledBooking, prefilledPhotographerId, isNoShowShortcut, isChangeRequest]);
 
   // "Other" subject has only one possible reason, so pick it for the person instead of making them choose.
   useEffect(() => {
@@ -344,7 +433,7 @@ export default function ReportProblem() {
       return;
     }
     if (isRecordRequired && !referenceId) {
-      toast.error(target === "studio" ? "Please select the photographer or studio you are reporting." : "Please select the booking you are reporting.");
+      toast.error("Please select the record you are reporting.");
       return;
     }
 
@@ -354,12 +443,7 @@ export default function ReportProblem() {
         target_type: target as ReportTarget,
         reference_id: referenceId || undefined,
         reason: reason === "Other" ? otherReason : reason,
-        // Severity is no longer collected from the user — reason, description, and
-        // requested action give admins enough to triage priority themselves.
-        // Sending a neutral default here only to satisfy reportService's current
-        // request shape; drop this line entirely once `severity` is optional
-        // (or removed) on that type.
-        severity: "medium" as ReportSeverity,
+
         // The API has no field for a custom action, so it travels with the description.
         details: resolution === "other" ? `${details}\n\nRequested action: ${resolutionOther.trim()}` : details,
         requested_action: resolution as ReportRequestedAction,
@@ -460,7 +544,7 @@ export default function ReportProblem() {
               </div>
               <div>
                 <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-bold">Reporting Specific Booking</p>
-                <p className="font-mono font-bold text-sm text-foreground">{isClientReporter ? bookingRef(prefilledBooking) : prefilledBooking}</p>
+                <p className="font-mono font-bold text-sm text-foreground">{bookingRef(prefilledBooking)}</p>
               </div>
             </div>
             <Button variant="ghost" size="sm" onClick={clearPrefill} className="text-xs h-8 text-muted-foreground hover:text-foreground">
@@ -496,7 +580,7 @@ export default function ReportProblem() {
                   required
                   value={target}
                   onChange={(e) => setTarget(e.target.value)}
-                  disabled={!!prefilledBooking}
+                  disabled={!!prefilledBooking || !!prefilledPhotographerId}
                   className={FIELD_CLASS}
                 >
                   <option value="" disabled>Select subject</option>
@@ -522,26 +606,9 @@ export default function ReportProblem() {
                     <option key={opt} value={opt}>{opt}</option>
                   ))}
                 </select>
+
+
               </div>
-
-              {/* Full-width "specify" field, shown only when Reason is "Other" */}
-                {reason === "Other" && (
-                <div className={cn("space-y-1.5 animate-in fade-in duration-200", !showReferenceField && "md:col-span-2")}>
-                  <label className={LABEL_CLASS}>
-                    <span>Please specify the reason <span className="text-destructive">*</span></span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={150}
-                    placeholder="Briefly describe what you're reporting"
-                    value={otherReason}
-                    onChange={(e) => setOtherReason(e.target.value)}
-                    className={FIELD_CLASS}
-                  />
-                </div>
-              )}
-
 
 
             {/* Record being reported (full width, only when the subject has one) */}
@@ -558,32 +625,37 @@ export default function ReportProblem() {
                 </label>
 
                 {prefilledBooking ? (
-                  <div className="flex h-10 w-full items-center gap-2 rounded-xl border border-input bg-muted px-3 py-2 text-sm text-muted-foreground">
+                  <div aria-disabled="true" title="This is the booking you selected" className="flex h-10 w-full cursor-not-allowed select-none items-center gap-2 rounded-xl border border-input !bg-muted px-3 py-2 text-sm text-muted-foreground opacity-70 shadow-xs">
                     <FileText className="w-4 h-4 text-primary" />
-                    <span className="font-semibold text-foreground truncate">
-                      {isClientReporter ? (prefilledOption?.label ?? bookingRef(prefilledBooking)) : prefilledBooking}
+                    <span className="truncate">
+                      {prefilledOption?.label ?? bookingRef(prefilledBooking)}
                     </span>
-                    <span className="ml-auto text-[10px] uppercase font-bold bg-background px-1.5 py-0.5 rounded border border-border">Locked</span>
+
                   </div>
-                ) : isClientReporter ? (
-                  <RecordPicker selected={referenceOption} onSelect={handleRecordSelect} showAvatar {...pickerConfig} />
                 ) : (
-                  <input
-                    type="text"
-                    value={referenceId}
-                    onChange={(e) => setReferenceId(e.target.value)}
-                    placeholder={`e.g., ${getReferenceLabel()}...`}
-                    className={FIELD_CLASS}
-                  />
+                  <RecordPicker selected={referenceOption} onSelect={handleRecordSelect} showAvatar {...pickerConfig} />
                 )}
 
-                {isClientReporter && target === "payment" && !prefilledBooking && (
-                  <p className="text-[11px] text-muted-foreground">
-                    Can't find it? Leave this empty and describe the payment below.
-                  </p>
-                )}
+
               </div>
             )}
+              {/* "Please specify" field: shown only when Reason is "Other", below the record field */}
+              {reason === "Other" && (
+                <div className="space-y-1.5 animate-in fade-in duration-200 md:col-start-2">
+                  <label className={LABEL_CLASS}>
+                    <span>Please specify the reason <span className="text-destructive">*</span></span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={150}
+                    placeholder="Briefly describe what you're reporting"
+                    value={otherReason}
+                    onChange={(e) => setOtherReason(e.target.value)}
+                    className={FIELD_CLASS}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Description */}
@@ -610,7 +682,7 @@ export default function ReportProblem() {
             <div className="space-y-4 pt-4 border-t border-border/40">
               <div className="space-y-1.5">
                 <label className={LABEL_CLASS}>
-                  <span>How can we help? <span className="text-destructive">*</span></span>
+                  <span>What outcome are you requesting? <span className="text-destructive">*</span></span>
                 </label>
                 <select
                   required
@@ -619,11 +691,9 @@ export default function ReportProblem() {
                   className={FIELD_CLASS}
                 >
                   <option value="" disabled>Select requested action</option>
-                  <option value="investigate">Look into this</option>
-                  <option value="refund">Refund</option>
+                  <option value="investigate">Review my report (no specific action)</option>
+                  <option value="refund">Request a refund (settled outside the system)</option>
                   <option value="cancel">Cancel the booking</option>
-                  <option value="warn">Warn the other party</option>
-                  <option value="remove_review">Remove a review</option>
                   <option value="other">Something else</option>
                 </select>
               </div>

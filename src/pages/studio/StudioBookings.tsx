@@ -112,6 +112,8 @@ export default function StudioBookings() {
   const [recordingPaymentFor, setRecordingPaymentFor] = useState<StudioBookingRecord | null>(null);
   const [paymentAmountInput, setPaymentAmountInput] = useState<number>(0);
   const [cancellationActionFor, setCancellationActionFor] = useState<{ type: "approve" | "reject"; booking: StudioBookingRecord } | null>(null);
+    const [declineCancelReason, setDeclineCancelReason] = useState("");
+  const [declineCancelError, setDeclineCancelError] = useState(false);
   const [pendingTrackerChange, setPendingTrackerChange] = useState<{ booking: StudioBookingRecord; stage: TrackingStage } | null>(null);
   
   const paymentsQuery = usePayments();
@@ -304,12 +306,16 @@ export default function StudioBookings() {
 
   const confirmCancellationDecision = async () => {
     if (!cancellationActionFor) return;
+    if (cancellationActionFor.type === "reject" && !declineCancelReason.trim()) {
+      setDeclineCancelError(true);
+      return;
+    }
     try {
       if (cancellationActionFor.type === "approve") {
         await approveCancelMutation.mutateAsync(cancellationActionFor.booking.id);
         toast({ title: "Cancellation approved", description: "The booking has been cancelled." });
       } else {
-        await rejectCancelMutation.mutateAsync(cancellationActionFor.booking.id);
+        await rejectCancelMutation.mutateAsync({ id: cancellationActionFor.booking.id, reason: declineCancelReason.trim() });
         toast({ title: "Cancellation request declined", description: "The booking stays active." });
       }
       setCancellationActionFor(null);
@@ -528,7 +534,7 @@ export default function StudioBookings() {
                         {b.nonCompletionReason === "photographer_no_show" ? "Not Completed — You Did Not Attend" : b.nonCompletionReason === "client_no_show" ? "Not Completed — Client No-Show" : "Not Completed"}
                       </span>
                     ) : (
-                      <StatusBadge status={b.status as any} nonCompletionReason={b.nonCompletionReason} />
+                      <StatusBadge status={b.status as any} nonCompletionReason={b.nonCompletionReason} declined={b.isDeclined} />
                     )}
 
                     {b.status === "pending" && !b.hasActiveCancellationRequest && !holdExpired ? (
@@ -574,7 +580,7 @@ export default function StudioBookings() {
                   <div className="flex items-center justify-between gap-3 p-3 mt-3 rounded-lg bg-destructive/10 border border-destructive/20">
                     <p className="text-xs text-destructive truncate">Client requested cancellation{b.cancellationReason ? `: "${b.cancellationReason}"` : "."}</p>
                     <div className="flex gap-2 shrink-0">
-                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setCancellationActionFor({ type: "reject", booking: b })}>Decline</Button>
+                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setDeclineCancelReason(""); setDeclineCancelError(false); setCancellationActionFor({ type: "reject", booking: b }); }}>Decline</Button>
                       <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={() => setCancellationActionFor({ type: "approve", booking: b })}>Approve</Button>
                     </div>
                   </div>
@@ -590,7 +596,7 @@ export default function StudioBookings() {
                 {b.status === "waitlisted" && b.paymentStatus !== "pending_verification" && (
                   <div className="flex items-center gap-2 p-2.5 mt-3 rounded-lg bg-amber-500/10 border border-amber-500/20">
                     <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <p className="text-xs text-amber-900 dark:text-amber-400">Waitlisted — another paid booking holds this schedule. If that booking is cancelled, the slot is offered automatically to the oldest waitlisted client. You can also offer it manually.</p>
+                    <p className="text-xs text-amber-900 dark:text-amber-400">Waitlisted — another paid booking holds this schedule. If that booking is cancelled, the slot is offered automatically to the oldest waitlisted client.</p>
                   </div>
                 )}
 
@@ -716,6 +722,18 @@ export default function StudioBookings() {
                   ? "This will cancel the booking permanently. The client will be notified."
                   : "This will decline the client's cancellation request and keep the booking active. The client will be notified."}
               </p>
+              {cancellationActionFor.type === "reject" && (
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Reason for declining <span className="text-destructive">*</span></label>
+                  <textarea
+                    value={declineCancelReason}
+                    onChange={(e) => { setDeclineCancelReason(e.target.value); setDeclineCancelError(false); }}
+                    placeholder="e.g., The event is too close to cancel..."
+                    className={cn("w-full h-24 rounded-md border bg-transparent px-3 py-2 text-sm focus:ring-1 focus:ring-ring", declineCancelError ? "border-destructive" : "border-input")}
+                  />
+                  {declineCancelError && <p className="text-xs text-destructive">Please enter a reason for declining.</p>}
+                </div>
+              )}
               <div className="flex gap-3 justify-end pt-2">
                 <Button variant="outline" onClick={() => setCancellationActionFor(null)} disabled={isMutating}>Back</Button>
                 <Button variant={cancellationActionFor.type === "approve" ? "destructive" : "default"} onClick={confirmCancellationDecision} disabled={isMutating}>

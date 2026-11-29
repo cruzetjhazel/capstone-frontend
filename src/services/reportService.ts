@@ -1,8 +1,8 @@
 import api, { getApiErrorMessage } from "@/lib/api";
 
-export type ReportStatus = "submitted" | "under_review" | "resolved" | "closed";
+export type ReportStatus = "submitted" | "under_review" | "upheld" | "dismissed" | "closed";
 export type ReportTarget = "client" | "studio" | "booking" | "payment" | "bug" | "other";
-export type ReportSeverity = "low" | "medium" | "high" | "urgent";
+
 export type ReportRequestedAction = "investigate" | "refund" | "cancel" | "warn" | "remove_review" | "other";
 
 export interface ReportAttachment {
@@ -19,6 +19,13 @@ export interface ReportNote {
 
 export interface Report {
   id: string; // display reference code, e.g. "RPT-00042"
+  rawId: number; // numeric id, used for API calls
+  isReporter: boolean; // false when the report is about the current user
+  response: string | null;
+  hasResponse: boolean;
+  respondedAt: string | null;
+  responseDeadline: string | null;
+  canRespond: boolean;
   status: ReportStatus;
   date: string; // formatted submission date, e.g. "July 18, 2026"
   target: ReportTarget;
@@ -34,11 +41,16 @@ export interface Report {
 type RawReport = {
   id: number;
   reference_code: string;
+  is_reporter: boolean;
+  response: string | null;
+  has_response: boolean;
+  responded_at: string | null;
+  response_deadline: string | null;
+  can_respond: boolean;
   target_type: ReportTarget;
   reference_id: string | null;
   reference_label: string | null;
   reason: string;
-  severity: ReportSeverity;
   details: string;
   requested_action: ReportRequestedAction;
   status: ReportStatus;
@@ -64,6 +76,13 @@ function formatDate(iso: string): string {
 function toReport(raw: RawReport): Report {
   return {
     id: raw.reference_code,
+    rawId: raw.id,
+    isReporter: raw.is_reporter,
+    response: raw.response ?? null,
+    hasResponse: !!raw.has_response,
+    respondedAt: raw.responded_at ? formatDate(raw.responded_at) : null,
+    responseDeadline: raw.response_deadline ?? null,
+    canRespond: !!raw.can_respond,
     status: raw.status,
     date: formatDate(raw.created_at),
     target: raw.target_type,
@@ -81,7 +100,6 @@ export interface SubmitReportPayload {
   target_type: ReportTarget;
   reference_id?: string;
   reason: string;
-  severity: ReportSeverity;
   details: string;
   requested_action: ReportRequestedAction;
   evidence?: File[];
@@ -98,12 +116,17 @@ export const reportService = {
     return (res.data.data as RawReport[]).map(toReport);
   },
 
+  respond: async (role: string, reportId: number, response: string): Promise<Report> => {
+    const res = await api.post(`${basePath(role)}/${reportId}/response`, { response });
+    return toReport(res.data.data as RawReport);
+  },
+
   submit: async (role: string, payload: SubmitReportPayload): Promise<Report> => {
     const formData = new FormData();
     formData.append("target_type", payload.target_type);
     if (payload.reference_id) formData.append("reference_id", payload.reference_id);
     formData.append("reason", payload.reason);
-    formData.append("severity", payload.severity);
+
     formData.append("details", payload.details);
     formData.append("requested_action", payload.requested_action);
     (payload.evidence ?? []).forEach((file) => formData.append("evidence[]", file));

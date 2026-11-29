@@ -449,6 +449,7 @@ export default function BookingDetails() {
   const statusPill: { label: string; tone: keyof typeof PILL_TONES; Icon: LucideIcon; spin?: boolean } | null = (() => {
     if (hasActiveRequest) return { label: "Request pending", tone: "warn", Icon: AlertCircle };
     if (booking.status === "cancelled") return { label: "Cancelled", tone: "bad", Icon: X };
+    if (booking.status === "waitlisted" && booking.awaitingOfferAcceptance) return { label: "Offer available", tone: "warn", Icon: Clock };
     if (booking.status === "waitlisted") return { label: "Waitlisted", tone: "warn", Icon: Clock };
     if (booking.status === "pending") return { label: "Waiting for approval", tone: "muted", Icon: Clock };
     if (booking.status === "expired") return { label: "Expired", tone: "muted", Icon: Clock };

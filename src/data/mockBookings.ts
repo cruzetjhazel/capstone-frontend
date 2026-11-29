@@ -34,6 +34,10 @@ export interface BookingRecord {
   nonCompletionDeadline?: string | null;
   nonCompletionDisputeReason?: string | null;
   nonCompletionAdminNotes?: string | null;
+  nonCompletionStatement?: string | null;
+  nonCompletionEvidence?: { url: string; original_name: string; mime_type?: string }[];
+  nonCompletionDisputeEvidence?: { url: string; original_name: string; mime_type?: string }[];
+  nonCompletionResolvedAt?: string | null;
   isReviewable?: boolean;
   statusNotice?: string | null;
   slotOfferedAt?: string | null;

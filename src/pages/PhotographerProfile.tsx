@@ -130,12 +130,7 @@ export default function PhotographerProfile() {
     }
   };
   
-  // Profile Report State
-  const [showReportModal, setShowReportModal] = useState(false);
-  const [reportReason, setReportReason] = useState("");
-  const [reportSeverity, setReportSeverity] = useState("");
-  const [reportAction, setReportAction] = useState("");
-  const [reportDetails, setReportDetails] = useState("");
+
 
   useEffect(() => {
       async function load() {
@@ -216,13 +211,21 @@ export default function PhotographerProfile() {
     { url: p.socials?.website, Icon: Globe, label: "Website" },
   ].filter((s) => !!s.url) as { url: string; Icon: React.ComponentType<{ className?: string }>; label: string }[];
 
-  const handleReportSubmit = () => {
-    toast.error(`Report sent — your report regarding ${p.name} has been sent to the admin team.`);
-    setShowReportModal(false);
-    setReportReason("");
-    setReportSeverity("");
-    setReportAction("");
-    setReportDetails("");
+  const handleReportClick = () => {
+    if (!user) {
+      toast.error("Please log in to report a photographer.");
+      navigate("/login");
+      return;
+    }
+    if (role !== "client" && role !== "studio") {
+      toast.error("Only client and photographer accounts can report a photographer.");
+      return;
+    }
+    if (String(user.id) === String(p.id)) {
+      toast.error("You can't report your own profile.");
+      return;
+    }
+    navigate(`${role === "studio" ? "/studio/report-problem" : "/report-problem"}?photographerId=${p.id}&photographerName=${encodeURIComponent(p.name)}`);
   };
 
   // Filtered packages keep their ORIGINAL index so ?package=${i} and the "Most Popular" badge stay correct.
@@ -855,7 +858,7 @@ export default function PhotographerProfile() {
         {/* --- DISCREET REPORT LINK FOR PROFILE --- */}
         <div className="text-center pt-2 pb-12">
           <button 
-            onClick={() => setShowReportModal(true)} 
+            onClick={handleReportClick} 
             className="text-xs text-muted-foreground/70 hover:text-destructive flex items-center justify-center gap-1.5 mx-auto transition-colors"
           >
             <AlertTriangle className="w-3.5 h-3.5" /> Report this {/studio/i.test(p.type ?? "") ? "Studio" : "Photographer"}
@@ -912,105 +915,6 @@ export default function PhotographerProfile() {
 
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-white/10 text-white text-xs font-medium">
             {lightboxIndex + 1} / {p.portfolio.length}
-          </div>
-        </div>
-      )}
-
-      {/* --- REPORT PROFILE MODAL --- */}
-      {showReportModal && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background/80 backdrop-blur-sm animate-fade-in p-4 overflow-y-auto">
-          <div className="bg-card border border-border rounded-2xl max-w-md w-full p-6 shadow-2xl relative space-y-4 my-8">
-            <button 
-              onClick={() => setShowReportModal(false)} 
-              aria-label="Close"
-              className="absolute top-4 right-4 text-muted-foreground hover:text-foreground p-1 rounded-full hover:bg-muted"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            
-            <h3 className="text-lg font-heading font-semibold flex items-center gap-2 text-destructive">
-              <AlertTriangle className="w-5 h-5" /> Report {/studio/i.test(p.type ?? "") ? "Studio" : "Photographer"}
-            </h3>
-            
-            <div className="space-y-4 pt-2">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold">Reason for reporting *</label>
-                <select 
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  value={reportReason}
-                  onChange={(e) => setReportReason(e.target.value)}
-                >
-                  <option value="">Select a reason...</option>
-                  <option value="no-show">Didn’t appear (No-show)</option>
-                  <option value="unresponsive">Unresponsive</option>
-                  <option value="harassment">Harassment/Inappropriate Behavior</option>
-                  <option value="scam">Suspected scam/fraud</option>
-                  <option value="others">Others</option>
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold">Severity *</label>
-                <select 
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  value={reportSeverity}
-                  onChange={(e) => setReportSeverity(e.target.value)}
-                >
-                  <option value="">Select severity...</option>
-                  <option value="minor">Minor inconvenience</option>
-                  <option value="payment">Payment problem</option>
-                  <option value="tomorrow">Event is tomorrow</option>
-                  <option value="emergency">Emergency/safety concern</option>
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold">How we can help *</label>
-                <select 
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  value={reportAction}
-                  onChange={(e) => setReportAction(e.target.value)}
-                >
-                  <option value="">Select an action...</option>
-                  <option value="investigate">Investigate user</option>
-                  <option value="refund">Refund request</option>
-                  <option value="cancel">Cancel booking</option>
-                  <option value="warn">Warn user</option>
-                  <option value="remove-review">Remove review</option>
-                  <option value="other">Other</option>
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold">Additional Details *</label>
-                <Textarea 
-                  rows={3} 
-                  placeholder="Please provide specific details to help us investigate..." 
-                  value={reportDetails} 
-                  onChange={(e) => setReportDetails(e.target.value)}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold flex items-center gap-1.5">
-                  <Paperclip className="w-3.5 h-3.5" /> Evidence files (Optional)
-                </label>
-                <input 
-                  type="file" 
-                  multiple
-                  className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm file:border-0 file:bg-transparent file:text-sm file:font-medium"
-                />
-              </div>
-
-              <Button 
-                variant="destructive" 
-                className="w-full mt-4" 
-                onClick={handleReportSubmit} 
-                disabled={!reportReason || !reportSeverity || !reportAction || !reportDetails.trim()}
-              >
-                Submit Report
-              </Button>
-            </div>
           </div>
         </div>
       )}

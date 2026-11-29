@@ -357,6 +357,10 @@ const { user, isLoading } = useRole();
             </p>
 
             <p className="mt-4">
+              The person you report is notified and has 48 hours to send their side. An administrator makes a final decision only after they respond or the 48 hours pass, and explains the decision to both parties in a message. You can have only one open report for the same booking, payment, or person at a time, and a report about a completed booking is not accepted.
+            </p>
+
+            <p className="mt-4">
               Refund requests are reviewed by an administrator on a
               case-by-case basis. The system does not automatically process
               refund payments. If a refund is approved, the appropriate
