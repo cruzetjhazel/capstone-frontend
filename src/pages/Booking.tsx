@@ -22,6 +22,7 @@ import {
 import { usePhotographer, usePhotographers } from "@/hooks/usePhotographers";
 import { useMonthAvailability, useAvailableStartTimes, availableStartTimesQuery } from "@/hooks/usePhotographerAvailability";
 import { useClientProfile } from "@/hooks/useClientProfile";
+import { useBookings } from "@/hooks/useBookings";
 import toast from "react-hot-toast";
 import { useRole } from "@/contexts/RoleContext";
 import api from "@/lib/api";
@@ -434,7 +435,8 @@ function BookingForm({ loadedPhotographer, onStartOver }: { loadedPhotographer: 
   const [restored] = useState(() => restoreDraft(user?.id, loadedPhotographer, searchParams, navigationType));
   const [locationType, setLocationType] = useState(restored?.locationType ?? locationTypes[0]);
   const photographer = rawPhotographer;
-  const { data: allPhotographers = [] } = usePhotographers();
+const { data: allPhotographers = [] } = usePhotographers();
+const { data: myBookings } = useBookings(user?.email, role === "client");
   const rates = photographer?.customRates ?? defaultCustomRates;
   // Per-day / per-person custom pricing: the price is rate x quantity and the
   // client does NOT pick a coverage duration (the photographer's coverageHours
@@ -1564,6 +1566,24 @@ function BookingForm({ loadedPhotographer, onStartOver }: { loadedPhotographer: 
     if (!v.ok) {
       toast.error(v.reason || "Please complete the required fields.");
       return;
+    }
+
+    if (step === 0) {
+      const norm = (t?: string | null) => (t ?? "").slice(0, 5);
+      const alreadyRequested = (myBookings ?? []).some(
+        (b) =>
+          String(b.photographerId) === String(id) &&
+          b.date === dateStr &&
+          norm(b.startTime) === norm(startTime) &&
+          ["pending", "confirmed", "waitlisted"].includes(String(b.status))
+      );
+      if (alreadyRequested) {
+        toast.error(
+          "You already have a booking request with this photographer for this date and time. Check My Bookings, or choose a different time.",
+          { id: "duplicate-booking" }
+        );
+        return;
+      }
     }
 
     if (step === 1) {
