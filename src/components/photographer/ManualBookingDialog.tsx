@@ -218,6 +218,12 @@ export default function ManualBookingDialog({ open, onClose, initialClient = nul
                   </button>
                 ))}
               </div>
+              {walkIns.length === 0 && (
+                <p className="text-[11px] text-muted-foreground">
+                  "Existing walk-in client" is unavailable because you have no saved walk-in clients yet.
+                  Record a booking for a new client first, and they should be saved here for next time.
+                </p>
+              )}
 
               {clientMode === "existing" ? (
                 <div className="space-y-1.5">

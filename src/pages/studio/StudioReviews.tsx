@@ -51,6 +51,7 @@ export default function StudioReviews() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [ratingFilter, setRatingFilter] = useState<"all" | number>("all");
 
   // Reply States
   const [replyingTo, setReplyingTo] = useState<number | null>(null);
@@ -90,6 +91,9 @@ export default function StudioReviews() {
     reviews.length > 0
       ? (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(1)
       : null;
+
+  const ratingCounts = [5, 4, 3, 2, 1].map((n) => ({ n, count: reviews.filter((r) => r.rating === n).length }));
+  const filteredReviews = ratingFilter === "all" ? reviews : reviews.filter((r) => r.rating === ratingFilter);
 
   const handleOpenReply = (id: number) => {
     setReplyingTo(id);
@@ -177,7 +181,29 @@ export default function StudioReviews() {
 
         {!isLoading && !loadError && reviews.length > 0 && (
           <div className="space-y-4">
-            {reviews.map((r) => (
+            <div className="inline-flex flex-wrap rounded-lg border border-border p-0.5 bg-muted/40">
+              {[{ value: "all" as const, label: "All", count: reviews.length },
+                ...ratingCounts.map(({ n, count }) => ({ value: n, label: `${n} ★`, count }))].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setRatingFilter(opt.value)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                    ratingFilter === opt.value ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {opt.label} <span className="text-muted-foreground font-normal">({opt.count})</span>
+                </button>
+              ))}
+            </div>
+
+            {filteredReviews.length === 0 && (
+              <div className="text-sm text-muted-foreground py-12 text-center">
+                No {ratingFilter}-star reviews.
+              </div>
+            )}
+
+            {filteredReviews.map((r) => (
               <div key={r.id} className="bg-card rounded-xl card-shadow border border-border/50 p-6">
                 <div className="flex items-start justify-between flex-wrap gap-4 mb-3">
                   <div>
