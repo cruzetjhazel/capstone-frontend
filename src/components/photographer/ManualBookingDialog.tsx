@@ -201,29 +201,6 @@ export default function ManualBookingDialog({ open, onClose, initialClient = nul
             {/* CLIENT */}
             <section className="space-y-3">
               <h3 className={sectionTitle}>Client</h3>
-              <div className="inline-flex rounded-lg border border-border p-0.5 bg-muted/40">
-                {(["new", "existing"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    disabled={mode === "existing" && walkIns.length === 0}
-                    title={mode === "existing" && walkIns.length === 0 ? "No saved walk-in clients yet. Add one first." : undefined}
-                    onClick={() => setClientMode(mode)}
-                    className={cn(
-                      "px-3 py-1.5 text-xs font-medium rounded-md transition-colors disabled:opacity-50",
-                      clientMode === mode ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {mode === "new" ? "New client" : "Existing walk-in client"}
-                  </button>
-                ))}
-              </div>
-              {walkIns.length === 0 && (
-                <p className="text-[11px] text-muted-foreground">
-                  "Existing walk-in client" is unavailable because you have no saved walk-in clients yet.
-                  Record a booking for a new client first, and they should be saved here for next time.
-                </p>
-              )}
 
               {clientMode === "existing" ? (
                 <div className="space-y-1.5">
