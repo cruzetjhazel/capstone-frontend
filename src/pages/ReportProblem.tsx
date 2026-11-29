@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import { Button } from "@/components/ui/button";
 import { useRole } from "@/contexts/RoleContext";
@@ -62,7 +62,7 @@ const formatShortDate = (iso: string) => {
 };
 
 export default function ReportProblem() {
-  const { role } = useRole();
+  const { role, user } = useRole();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   
@@ -81,25 +81,38 @@ export default function ReportProblem() {
   const isChangeRequest = changeField === "phone" || changeField === "email";
   const changeLabel = changeField === "email" ? "Email address" : "Contact number";
 
+  // Draft persistence: only when the page wasn't opened from a prefill link.
+  const hasPrefill = !!prefilledBooking || !!prefilledPhotographerId || isNoShowShortcut || isChangeRequest;
+  const draftKey = `report-draft:${user?.id ?? "anon"}`;
+  const [draft] = useState<any>(() => {
+    if (hasPrefill) return null;
+    try {
+      const raw = localStorage.getItem(draftKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
   // Form State
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [referenceNumber, setReferenceNumber] = useState("");
   
   // Field State
-  const [target, setTarget] = useState(prefilledBooking ? "booking" : prefilledPhotographerId ? "studio" : isChangeRequest ? "other" : "");
+  const [target, setTarget] = useState(prefilledBooking ? "booking" : prefilledPhotographerId ? "studio" : isChangeRequest ? "other" : draft?.target ?? "");
   const [reason, setReason] = useState(
-    isNoShowShortcut ? "Photographer no-show (didn't appear)" : isChangeRequest ? "Other" : ""
+    isNoShowShortcut ? "Photographer no-show (didn't appear)" : isChangeRequest ? "Other" : draft?.reason ?? ""
   );
-  const [otherReason, setOtherReason] = useState(isChangeRequest ? `${changeLabel} change request` : "");
-  const [referenceId, setReferenceId] = useState(prefilledBooking || prefilledPhotographerId || "");
+  const [otherReason, setOtherReason] = useState(isChangeRequest ? `${changeLabel} change request` : draft?.otherReason ?? "");
+  const [referenceId, setReferenceId] = useState(prefilledBooking || prefilledPhotographerId || draft?.referenceId || "");
   const [details, setDetails] = useState(
     isChangeRequest
       ? `I would like to change my registered ${changeLabel.toLowerCase()}.\n\nNew ${changeLabel.toLowerCase()}: \nReason for the change: `
-      : ""
+      : draft?.details ?? ""
   );
-  const [resolution, setResolution] = useState(isNoShowShortcut ? "refund" : isChangeRequest ? "other" : "");
-  const [resolutionOther, setResolutionOther] = useState(isChangeRequest ? `${changeLabel} change` : "");
+  const [resolution, setResolution] = useState(isNoShowShortcut ? "refund" : isChangeRequest ? "other" : draft?.resolution ?? "");
+  const [resolutionOther, setResolutionOther] = useState(isChangeRequest ? `${changeLabel} change` : draft?.resolutionOther ?? "");
   const [files, setFiles] = useState<File[]>([]);
 
   // --- Client record pickers (clients only; photographers keep the typed field) ---
@@ -107,7 +120,7 @@ export default function ReportProblem() {
   const [referenceOption, setReferenceOption] = useState<PickerOption | null>(
     prefilledPhotographerId
       ? { value: prefilledPhotographerId, label: prefilledPhotographerName ?? "Selected photographer", description: "Photographer" }
-      : null,
+      : draft?.referenceOption ?? null,
   );
   const [photographerQuery, setPhotographerQuery] = useState("");
   const [debouncedPhotographerQuery, setDebouncedPhotographerQuery] = useState("");
@@ -350,7 +363,10 @@ export default function ReportProblem() {
   };
 
   // Reset dependent fields when target changes
+  const prevTarget = useRef(target);
   useEffect(() => {
+    if (prevTarget.current === target) return; // mount: keep restored draft
+    prevTarget.current = target;
     if (!prefilledBooking && !prefilledPhotographerId && !isNoShowShortcut && !isChangeRequest) {
       setReason("");
       setOtherReason("");
@@ -364,6 +380,18 @@ export default function ReportProblem() {
   useEffect(() => {
     if (target === "other" && !isChangeRequest) setReason("Other");
   }, [target, isChangeRequest]);
+
+  useEffect(() => {
+    if (hasPrefill || isSuccess) return;
+    try {
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({ target, reason, otherReason, referenceId, referenceOption, details, resolution, resolutionOther }),
+      );
+    } catch {
+      /* storage unavailable: ignore */
+    }
+  }, [hasPrefill, isSuccess, draftKey, target, reason, otherReason, referenceId, referenceOption, details, resolution, resolutionOther]);
 
   // Hide + clear the custom "Please specify" value whenever Reason moves off "Other"
   useEffect(() => {
@@ -450,6 +478,7 @@ export default function ReportProblem() {
         evidence: files,
       });
       setReferenceNumber(report.id);
+      try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
       setIsSuccess(true);
       toast.success("Report submitted successfully.");
     } catch (err) {
