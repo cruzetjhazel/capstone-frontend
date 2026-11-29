@@ -143,6 +143,7 @@ export default function StudioSettings() {
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [gcashErrors, setGcashErrors] = useState<{ name?: string; number?: string }>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // ---- Modals ----
   const [showDeactivateConfirm, setShowDeactivateConfirm] = useState(false);
@@ -403,6 +404,7 @@ export default function StudioSettings() {
     setGcashQrPreview(null);
     setSaveError(null);
     setGcashErrors({});
+    setFieldErrors({});
   };
 
   const handleSaveAll = async () => {
@@ -411,6 +413,31 @@ export default function StudioSettings() {
       toast.error(msg);
       setSaveError(msg);
     };
+
+    const errs: Record<string, string> = {};
+    if (businessDirty) {
+      if (!isFreelancer && !isStudioOwner) errs.businessType = "Select at least one: Freelance Photographer or Studio Owner.";
+      if (!businessName.trim()) errs.businessName = "Business name is required.";
+      if (!location.trim()) errs.location = "Base location is required.";
+      if (!yearsActive) errs.yearsActive = "Years active is required.";
+      if (isStudioOwner && !teamSize) errs.teamSize = "Number of team members is required.";
+      if (isFreelancer && isStudioOwner && !freelanceYears) errs.freelanceYears = "Years of freelance experience is required.";
+      if (services.length === 0) errs.services = "Select at least one service you offer.";
+      if (!coverageArea) errs.coverageArea = "Select a coverage area.";
+      if (shootingTypes.length === 0) errs.shootingTypes = "Select at least one shooting type.";
+    }
+    if (profileDirty) {
+      if (bio.trim().length < 20) errs.bio = "Bio must be at least 20 characters.";
+      if (styles.length === 0) errs.styles = "Select or add at least one photography style.";
+      if (!facebook.trim() && !instagram.trim() && !website.trim()) errs.social = "At least one social link (Facebook, Instagram, or Website) is required.";
+    }
+    setFieldErrors(errs);
+    const firstKey = Object.keys(errs)[0];
+    if (firstKey) {
+      fail(errs[firstKey]);
+      setTimeout(() => document.querySelector("[data-invalid='true']")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+      return;
+    }
 
     if (businessDirty) {
       if (!isFreelancer && !isStudioOwner) {
@@ -760,6 +787,11 @@ export default function StudioSettings() {
 
   const statusInfo = STATUS_LABEL[application?.status ?? "draft"];
 
+  const errCls = (k: string) => (fieldErrors[k] ? "border-destructive focus-visible:ring-destructive" : "");
+  const clearErr = (k: string) => setFieldErrors((p) => (p[k] ? { ...p, [k]: "" } : p));
+  const errMsg = (k: string) =>
+    fieldErrors[k] ? <p data-invalid="true" className="text-xs text-destructive">{fieldErrors[k]}</p> : null;
+
   return (
     <DashboardLayout>
       <div className="max-w-4xl mx-auto space-y-6 animate-fade-up pb-24 relative">
@@ -857,15 +889,17 @@ export default function StudioSettings() {
 
             <div id="bio" className="space-y-2 scroll-mt-24">
               <Label>Brand Bio / About Us <span className="text-xs text-muted-foreground font-normal">(min. 20 characters)</span></Label>
-              <Textarea rows={3} value={bio} onChange={(e) => setBio(e.target.value)} />
+              <Textarea rows={3} value={bio} onChange={(e) => { setBio(e.target.value); clearErr("bio"); }} className={errCls("bio")} aria-invalid={!!fieldErrors.bio} />
+              {errMsg("bio")}
             </div>
 
             <div id="styles" className="space-y-2 scroll-mt-24">
               <Label>Photography Aesthetic Styles <span className="text-xs text-muted-foreground font-normal">({styles.length}/{MAX_STYLES} selected)</span></Label>
+              {errMsg("styles")}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {PHOTOGRAPHY_STYLES.map((style) => (
                   <label key={style} className="flex items-center gap-2 p-2.5 rounded-lg border border-border/60 bg-muted/20 cursor-pointer hover:bg-muted/50 text-xs font-medium">
-                    <input type="checkbox" checked={styles.includes(style)} onChange={() => toggleStyle(style)} disabled={!styles.includes(style) && styles.length >= MAX_STYLES}
+                    <input type="checkbox" checked={styles.includes(style)} onChange={() => { toggleStyle(style); clearErr("styles"); }} disabled={!styles.includes(style) && styles.length >= MAX_STYLES}
                       className="rounded border-input text-primary focus:ring-primary h-4 w-4" />
                     {style}
                   </label>
@@ -901,10 +935,11 @@ export default function StudioSettings() {
 
             <div id="social-links" className="pt-4 border-t border-border/50 space-y-2 scroll-mt-24">
               <Label className="flex items-center gap-1.5"><Link2 className="w-4 h-4 text-primary" /> Social & Web Links <span className="text-xs text-muted-foreground font-normal">(At least 1 link required)</span></Label>
+              {errMsg("social")}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <Input placeholder="facebook.com/yourpage" value={facebook} onChange={(e) => setFacebook(e.target.value)} />
-                <Input placeholder="@yourhandle or instagram.com/yourhandle" value={instagram} onChange={(e) => setInstagram(e.target.value)} />
-                <Input placeholder="yourdomain.com" value={website} onChange={(e) => setWebsite(e.target.value)} />
+                <Input placeholder="facebook.com/yourpage" value={facebook} onChange={(e) => { setFacebook(e.target.value); clearErr("social"); }} className={errCls("social")} />
+                <Input placeholder="@yourhandle or instagram.com/yourhandle" value={instagram} onChange={(e) => { setInstagram(e.target.value); clearErr("social"); }} className={errCls("social")} />
+                <Input placeholder="yourdomain.com" value={website} onChange={(e) => { setWebsite(e.target.value); clearErr("social"); }} className={errCls("social")} />
               </div>
             </div>
           </div>
@@ -931,30 +966,36 @@ export default function StudioSettings() {
                   Studio Owner
                 </label>
               </div>
+              {errMsg("businessType")}
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>{isStudioOwner ? "Studio Name" : "Photographer Brand Name"}</Label>
-                <Input value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
+                <Input value={businessName} onChange={(e) => { setBusinessName(e.target.value); clearErr("businessName"); }} className={errCls("businessName")} aria-invalid={!!fieldErrors.businessName} />
+                {errMsg("businessName")}
               </div>
               <div className="space-y-2">
                 <Label>Base Location / City</Label>
-                <Input value={location} onChange={(e) => setLocation(e.target.value)} />
+                <Input value={location} onChange={(e) => { setLocation(e.target.value); clearErr("location"); }} className={errCls("location")} aria-invalid={!!fieldErrors.location} />
+                {errMsg("location")}
               </div>
               <div className="space-y-2">
                 <Label>{isStudioOwner ? "Years Operating" : "Years of Experience"}</Label>
-                <Input type="number" value={yearsActive} onChange={(e) => setYearsActive(e.target.value)} />
+                <Input type="number" value={yearsActive} onChange={(e) => { setYearsActive(e.target.value); clearErr("yearsActive"); }} className={errCls("yearsActive")} aria-invalid={!!fieldErrors.yearsActive} />
+                {errMsg("yearsActive")}
               </div>
               {isStudioOwner && (
                 <div className="space-y-2">
                   <Label>Number of Team Members</Label>
-                  <Input type="number" min={1} max={500} value={teamSize} onChange={(e) => setTeamSize(e.target.value)} />
+                  <Input type="number" min={1} max={500} value={teamSize} onChange={(e) => { setTeamSize(e.target.value); clearErr("teamSize"); }} className={errCls("teamSize")} aria-invalid={!!fieldErrors.teamSize} />
+                  {errMsg("teamSize")}
                 </div>
               )}
               {isFreelancer && isStudioOwner && (
                 <div className="space-y-2">
                   <Label>Years of Freelance Experience</Label>
-                  <Input type="number" min={0} max={80} value={freelanceYears} onChange={(e) => setFreelanceYears(e.target.value)} />
+                  <Input type="number" min={0} max={80} value={freelanceYears} onChange={(e) => { setFreelanceYears(e.target.value); clearErr("freelanceYears"); }} className={errCls("freelanceYears")} aria-invalid={!!fieldErrors.freelanceYears} />
+                  {errMsg("freelanceYears")}
                 </div>
               )}
 
@@ -962,24 +1003,26 @@ export default function StudioSettings() {
 
             <div className="space-y-2 pt-2">
               <Label>Services Offered</Label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 rounded-xl border border-border bg-muted/20">
+              <div className={`grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 rounded-xl border bg-muted/20 ${fieldErrors.services ? "border-destructive" : "border-border"}`}>
                 {SERVICE_OPTIONS.map((s) => (
                   <label key={s} className="flex items-center gap-2 text-sm cursor-pointer hover:bg-muted/60 rounded-md p-1.5 transition-colors">
-                    <input type="checkbox" checked={services.includes(s)} onChange={() => toggleService(s)}
+                    <input type="checkbox" checked={services.includes(s)} onChange={() => { toggleService(s); clearErr("services"); }}
                       className="rounded border-input text-primary focus:ring-primary h-4 w-4" />
                     {s}
                   </label>
                 ))}
               </div>
+              {errMsg("services")}
               <Input value={otherServices} onChange={(e) => setOtherServices(e.target.value)} placeholder="Others (comma-separated)" maxLength={200} />
             </div>
 
             <div className="space-y-2 pt-2">
               <Label className="flex items-center gap-1.5"><MapPin className="w-4 h-4 text-primary" /> Coverage Area</Label>
+              {errMsg("coverageArea")}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {AREA_PRESETS.map((area) => (
                   <label key={area} className="flex items-center gap-2 p-2.5 rounded-lg border border-border/60 bg-muted/20 cursor-pointer hover:bg-muted/50 text-sm">
-                    <input type="radio" name="coverageArea" checked={coverageArea === area} onChange={() => setCoverageArea(area)} className="text-primary focus:ring-primary" />
+                    <input type="radio" name="coverageArea" checked={coverageArea === area} onChange={() => { setCoverageArea(area); clearErr("coverageArea"); }} className="text-primary focus:ring-primary" />
                     {area}
                   </label>
                 ))}
@@ -994,12 +1037,13 @@ export default function StudioSettings() {
               onChange={(zone, value) => setTravelFees((prev) => ({ ...prev, [zone]: value }))}
             />
               <Label className="flex items-center gap-1.5"><Layers className="w-4 h-4 text-primary" /> Shooting Types Supported</Label>
+              {errMsg("shootingTypes")}
               <div className="flex flex-wrap gap-2">
                 {SHOOTING_TYPES.map((type) => {
                   const active = shootingTypes.includes(type);
                   const isLocked = (type === "Indoor" || type === "Outdoor") && shootingTypes.includes(HYBRID);
                   return (
-                    <button key={type} type="button" onClick={() => toggleShootingType(type)} disabled={isLocked}
+                    <button key={type} type="button" onClick={() => { toggleShootingType(type); clearErr("shootingTypes"); }} disabled={isLocked}
                       className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
                         active ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:bg-muted"
                       } ${isLocked ? "opacity-70 cursor-not-allowed" : ""}`}>
