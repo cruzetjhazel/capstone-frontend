@@ -568,7 +568,7 @@ function BookingForm({ loadedPhotographer, onStartOver }: { loadedPhotographer: 
 
   // Only studio owners can be booked at "Studio" (false = explicitly not a studio owner).
   const allowedLocationTypeList = allowedLocationTypes(coverage, locationTypes)
-    .filter((t) => t !== "Studio" || rawPhotographer?.isStudioOwner !== false);
+    .filter((t) => t !== "Studio" || (rawPhotographer?.isstudioowner ?? rawPhotographer?.type === "Studio"));
   useEffect(() => {
     if (allowedLocationTypeList.length > 0 && !allowedLocationTypeList.includes(locationType)) {
       setLocationType(allowedLocationTypeList[0]);

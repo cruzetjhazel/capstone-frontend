@@ -489,7 +489,7 @@ async function apiMutate<T>(path: string, method: "POST" | "PATCH", body?: unkno
   if (!response.ok) {
     const fieldErrors = json.errors
       ? Object.entries(json.errors)
-          .map(([field, msgs]) => `${field}: ${(msgs as string[]).join(", ")}`)
+          .map(([, msgs]) => (msgs as string[]).join(", "))
           .join(" | ")
       : "";
     throw new Error(fieldErrors || json.message || `Request failed (${response.status}).`);
@@ -550,7 +550,7 @@ async function apiMutateWithMessage<T extends { data: unknown; message: string }
   if (!response.ok) {
     const fieldErrors = json.errors
       ? Object.entries(json.errors)
-          .map(([field, msgs]) => `${field}: ${(msgs as string[]).join(", ")}`)
+          .map(([, msgs]) => (msgs as string[]).join(", "))
           .join(" | ")
       : "";
     throw new Error(fieldErrors || json.message || `Request failed (${response.status}).`);
