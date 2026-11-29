@@ -131,7 +131,9 @@ export const reportService = {
     formData.append("requested_action", payload.requested_action);
     (payload.evidence ?? []).forEach((file) => formData.append("evidence[]", file));
 
-    const res = await api.post(basePath(role), formData);
+    const res = await api.post(basePath(role), formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
     return toReport(res.data.data as RawReport);
   },
 };
