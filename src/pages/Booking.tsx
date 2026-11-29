@@ -1,6 +1,6 @@
-import { useState, useMemo, useEffect } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { useParams, useSearchParams, Link, useNavigate } from "react-router-dom";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useParams, useSearchParams, Link, useNavigate, useNavigationType } from "react-router-dom";
 import {
   ArrowLeft, ArrowRight, Check,
   ChevronLeft, Sparkles, Wand2, Package as PackageIcon, Info, Clock, MapPin,
@@ -25,10 +25,15 @@ import { useClientProfile } from "@/hooks/useClientProfile";
 import toast from "react-hot-toast";
 import { useRole } from "@/contexts/RoleContext";
 import api from "@/lib/api";
-   import { bookingService, type CreateBookingPayload } from "@/services/bookingService";
+import { getAuthToken } from "@/lib/tokenStorage";   import { bookingService, type CreateBookingPayload } from "@/services/bookingService";
    // BUDGET FEATURE (disabled): import { BudgetOfferField, NegotiationBanner } from "@/components/booking/BudgetOfferField";
 import { locationService, type Province, type CityMunicipality, type Barangay } from "@/services/locationService";
 import { allowedLocationTypes, provinceAllowed, cityAllowed, coverageNote } from "@/data/coverage";
+import { publicAvailabilityService } from "@/services/publicAvailabilityService";
+import { offlineFirst, readCache, writeCache } from "@/lib/offlineCache";
+import { loadBookingDraft, saveBookingDraft, removeBookingDraft, type BookingDraft } from "@/lib/bookingDraft";
+import { useOnlineStatus, useOnReconnect } from "@/hooks/useOnlineStatus";
+import type { PublicProfile } from "@/services/photographerService";
 import {
   SessionLocationFields, emptySessionLocation, isSessionLocationComplete, sessionLocationPayload,
   type SessionLocation,
@@ -288,7 +293,132 @@ function ReviewField({ label, children, className }: { label: string; children: 
   );
 }
 
+// Reads the saved draft and fits it to the photographer's current packages and add-ons.
+function restoreDraft(
+  userId: string | undefined,
+  photographer: PublicProfile,
+  searchParams: URLSearchParams,
+  navigationType: string,
+) {
+  if (!userId) return null;
+  const draft = loadBookingDraft<SessionDraft>(userId, String(photographer.id));
+  if (!draft) return null;
+
+  const notices: string[] = [];
+  const packages: any[] = photographer.packages ?? [];
+  const addOns: any[] = (photographer as any).addOns ?? [];
+  const extras = photographer.customRates?.extras ?? [];
+
+  let step = ALL_STEPS.some((s) => s.id === draft.step) ? draft.step : 0;
+  let packageMode = draft.packageMode;
+  let selectedPkg = draft.packageId == null ? -1 : packages.findIndex((pk) => pk.id === draft.packageId);
+  if (draft.packageId != null && selectedPkg < 0) {
+    notices.push("The package you picked is no longer offered. Please choose another one.");
+  }
+
+  const selectedAddOns = draft.addOnIds
+    .map((addOnId) => addOns.findIndex((a) => String(a.id) === addOnId))
+    .filter((i) => i >= 0);
+  if (selectedAddOns.length < draft.addOnIds.length) {
+    notices.push("An add-on you picked is no longer offered and was removed.");
+  }
+
+  // If custom rates could not be loaded, keep the choices as they are.
+  const customExtraIds = (photographer as any).customPackageUnavailable
+    ? draft.customExtraIds
+    : draft.customExtraIds.filter((extraId) => extras.some((e) => e.id === extraId));
+
+  // A newly clicked "?package=" or "?custom=true" link wins over the draft.
+  // A refresh or Back/Forward ("POP") keeps what the client had.
+  if (navigationType !== "POP") {
+    const pkgParam = searchParams.get("package");
+    if (searchParams.get("custom") === "true") {
+      packageMode = "custom";
+    } else if (pkgParam !== null && packages[parseInt(pkgParam)]) {
+      packageMode = "fixed";
+      selectedPkg = parseInt(pkgParam);
+    }
+  }
+  if (packageMode === "custom" && step === 3) step = 2; // custom packages have no Add-ons step
+
+  let { date, startTime, endTime } = draft;
+  if (date && date < toYmd(new Date())) {
+    date = ""; startTime = ""; endTime = "";
+    step = 0;
+    notices.push("Your saved event date has passed. Please pick a new date and time.");
+  }
+
+  return { ...draft, step, packageMode, selectedPkg, selectedAddOns, customExtraIds, date, startTime, endTime, notices };
+}
+
 export default function Booking() {
+  const { id } = useParams();
+  const { user } = useRole();
+  const [resetCount, setResetCount] = useState(0);
+  // The key gives every client + photographer pair its own form state.
+  return (
+    <BookingLoader
+      key={`${user?.id ?? "guest"}:${id}:${resetCount}`}
+      onStartOver={() => setResetCount((n) => n + 1)}
+    />
+  );
+}
+
+// Waits for the photographer (from the server, or the saved copy when offline) before showing the form.
+function BookingLoader({ onStartOver }: { onStartOver: () => void }) {
+  const { id } = useParams();
+  const queryClient = useQueryClient();
+  const online = useOnlineStatus();
+  const { data: live, isLoading, isError, failureCount } = usePhotographer(id);
+  const cacheKey = `photographer:${id}`;
+
+  const fresh = useMemo(() => {
+    if (!live) return undefined;
+    const saved = readCache<PublicProfile>(cacheKey);
+    // The profile loaded but the custom rates didn't: keep the rates saved earlier.
+    if ((live as any).customPackageUnavailable && saved && !(saved as any).customPackageUnavailable) {
+      return { ...live, customRates: saved.customRates };
+    }
+    return live;
+  }, [live, cacheKey]);
+
+  useEffect(() => {
+    if (fresh) writeCache(cacheKey, fresh);
+  }, [fresh, cacheKey]);
+
+  const lastShown = useRef<PublicProfile | undefined>(undefined);
+  const photographer =
+    fresh
+    ?? lastShown.current
+    ?? (!online || isError || failureCount > 0 ? readCache<PublicProfile>(cacheKey) : undefined);
+  lastShown.current = photographer;
+
+  useOnReconnect(() => { queryClient.refetchQueries({ type: "active" }); });
+
+  if (!photographer) {
+    if (!online || isLoading) {
+      return (
+        <div className="min-h-screen bg-background flex items-center justify-center px-6 text-center">
+          <p className="text-sm text-muted-foreground">
+            {online ? "Loading booking…" : "You're offline. This page will load when your connection returns."}
+          </p>
+        </div>
+      );
+    }
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-center">
+          <h2 className="font-heading font-bold text-xl mb-2">Photographer not found</h2>
+          <Link to="/explore"><Button>Back to Explore</Button></Link>
+        </div>
+      </div>
+    );
+  }
+
+  return <BookingForm loadedPhotographer={photographer} onStartOver={onStartOver} />;
+}
+
+function BookingForm({ loadedPhotographer, onStartOver }: { loadedPhotographer: PublicProfile; onStartOver: () => void }) {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -297,8 +427,12 @@ export default function Booking() {
   // /auth/me shape) — it lives on the client profile record instead.
   const { data: clientProfile } = useClientProfile();
 
-  const { data: rawPhotographer, isLoading: loadingPhotographer } = usePhotographer(id);
-  const [locationType, setLocationType] = useState(locationTypes[0]);
+  const rawPhotographer = loadedPhotographer;
+  const navigationType = useNavigationType();
+  const online = useOnlineStatus();
+  // Read once, on first render, so every field below can start from the saved value.
+  const [restored] = useState(() => restoreDraft(user?.id, loadedPhotographer, searchParams, navigationType));
+  const [locationType, setLocationType] = useState(restored?.locationType ?? locationTypes[0]);
   const photographer = rawPhotographer;
   const { data: allPhotographers = [] } = usePhotographers();
   const rates = photographer?.customRates ?? defaultCustomRates;
@@ -307,7 +441,7 @@ export default function Booking() {
   // is the agreed length per session, or "to be confirmed" when blank).
   const isUnitModel = rates.pricingModel === "per_day" || rates.pricingModel === "per_person";
   const unitRate = rates.unitRate ?? 0;
-  const [customPeople, setCustomPeople] = useState("");
+  const [customPeople, setCustomPeople] = useState(restored?.customPeople ?? "");
 
   // Extra sessions on a custom package: sliding-hours only, and only when the
   // photographer turned it on AND chose how the base fee applies.
@@ -320,17 +454,19 @@ export default function Booking() {
   const initialPkgParam = searchParams.get("package");
   const initialPkg = initialPkgParam !== null ? parseInt(initialPkgParam) : -1;
 
-     const [step, setStep] = useState(0);
+     const [step, setStep] = useState(restored?.step ?? 0);
    // BUDGET FEATURE (disabled): const [budgetInput, setBudgetInput] = useState("");
    // BUDGET FEATURE (disabled): const [budgetNote, setBudgetNote] = useState("");
   // "Open Calculator" / "Build Your Own" on the photographer's profile links here with
   // ?custom=true, so start in custom mode. Everything else (including ?package=N) starts fixed.
   const [packageMode, setPackageMode] = useState<"fixed" | "custom">(
-    searchParams.get("custom") === "true" ? "custom" : "fixed"
+    restored?.packageMode ?? (searchParams.get("custom") === "true" ? "custom" : "fixed")
   );
-  const [selectedPkg, setSelectedPkg] = useState<number>(initialPkg);
-  const [customBuild, setCustomBuild] = useState<CustomBuild>(makeDefaultBuild());
-  const [selectedAddOns, setSelectedAddOns] = useState<number[]>([]);
+  const [selectedPkg, setSelectedPkg] = useState<number>(restored ? restored.selectedPkg : initialPkg);
+  const [customBuild, setCustomBuild] = useState<CustomBuild>(
+    restored ? { selectedExtraIds: restored.customExtraIds } : makeDefaultBuild()
+  );
+  const [selectedAddOns, setSelectedAddOns] = useState<number[]>(restored?.selectedAddOns ?? []);
     // Add-ons only apply to fixed packages, so a custom package skips that step.
   const activeSteps = packageMode === "fixed" ? ALL_STEPS : ALL_STEPS.filter((s) => s.id !== 3);
   const stepPos = Math.max(0, activeSteps.findIndex((s) => s.id === step));
@@ -340,7 +476,7 @@ export default function Booking() {
   // Sliding-hours picker state — only relevant when rates.hourlyRate is set
   // (see calculateCustomPrice). Defaulted once the photographer's rates
   // load, below.
-  const [customHours, setCustomHours] = useState<number | null>(null);
+  const [customHours, setCustomHours] = useState<number | null>(restored?.customHours ?? null);
 
   useEffect(() => {
     if (rates.hourlyRate != null && customHours == null) {
@@ -364,16 +500,16 @@ export default function Booking() {
   })();
 
   // Date & event details
-  const [date, setDate] = useState<Date | undefined>();
-  const [startTime, setStartTime] = useState("");
+  const [date, setDate] = useState<Date | undefined>(restored?.date ? fromYmd(restored.date) : undefined);
+  const [startTime, setStartTime] = useState(restored?.startTime ?? "");
 
   // Additional photography sessions — see CreateBookingRequest.php's
   // additional_schedules field. The primary date/startTime above is always
   // Session 1. Extra sessions are only offered when the photographer has a
   // package that explicitly allows multiple sessions, and the selected
   // package must allow them too (validated in the Package step).
-  const [showMultiSchedule, setShowMultiSchedule] = useState(false);
-  const [additionalSchedules, setAdditionalSchedules] = useState<SessionDraft[]>([]);
+  const [showMultiSchedule, setShowMultiSchedule] = useState(restored?.showMultiSchedule ?? false);
+  const [additionalSchedules, setAdditionalSchedules] = useState<SessionDraft[]>(restored?.additionalSchedules ?? []);
 
   const addAdditionalSchedule = (sameEvent: boolean = true) =>
     setAdditionalSchedules((prev) => [
@@ -390,31 +526,32 @@ export default function Booking() {
     setAdditionalSchedules((prev) => prev.filter((s) => s.key !== key));
   // Sliding-hours custom packages: coverage hours are chosen PER session in the
   // Package step (keyed by the session's key). The first session uses customHours.
-  const [sessionCustomHours, setSessionCustomHours] = useState<Record<string, number>>({});
+  const [sessionCustomHours, setSessionCustomHours] = useState<Record<string, number>>(restored?.sessionCustomHours ?? {});
   const setSessionHours = (key: string, hours: number) =>
     setSessionCustomHours((prev) => ({ ...prev, [key]: hours }));
 
   const updateAdditionalSchedule = (key: string, patch: Partial<SessionDraft>) =>
     setAdditionalSchedules((prev) => prev.map((s) => (s.key === key ? { ...s, ...patch } : s)));
 
-  const [eventType, setEventType] = useState("");
-  const [specificEventType, setSpecificEventType] = useState("");
+  const [eventType, setEventType] = useState(restored?.eventType ?? "");
+  const [specificEventType, setSpecificEventType] = useState(restored?.specificEventType ?? "");
 
   // Refined Location State (Section 7.12)
   // (locationType state now lives near the top of this component, next to usePhotographer.)
-  const [eventAddress, setEventAddress] = useState(""); // "Specific Address / Venue"
+  const [eventAddress, setEventAddress] = useState(restored?.eventAddress ?? ""); // "Specific Address / Venue"
 
   const [provinces, setProvinces] = useState<Province[]>([]);
   const [citiesMunicipalities, setCitiesMunicipalities] = useState<CityMunicipality[]>([]);
   const [barangays, setBarangays] = useState<Barangay[]>([]);
-  const [provinceId, setProvinceId] = useState<number | null>(null);
-  const [cityMunicipalityId, setCityMunicipalityId] = useState<number | null>(null);
-
+  const [provinceId, setProvinceId] = useState<number | null>(restored?.provinceId ?? null);
+  const [cityMunicipalityId, setCityMunicipalityId] = useState<number | null>(restored?.cityMunicipalityId ?? null);
+  
   // Transportation Fee for the chosen location. The server works out the zone, so this always matches the booking.
-  const { data: travelQuote } = useQuery({
+  const { data: travelQuote, isFetching: loadingTravel, isError: travelError } = useQuery({
     queryKey: ["travelFee", id, locationType, provinceId, cityMunicipalityId],
+    networkMode: "always",
     enabled: !!id && locationType !== "Studio" && (locationType === "Outside Bicol" || (!!provinceId && !!cityMunicipalityId)),
-    queryFn: async () => {
+    queryFn: () => offlineFirst(`travel:${id}:${locationType}:${provinceId}:${cityMunicipalityId}`, async () => {
       const res = await api.get(`/photographers/${id}/travel-fee`, {
         params: {
           location_type: locationType.toLowerCase().trim().replace(/\s+/g, "_"),
@@ -423,7 +560,7 @@ export default function Booking() {
         },
       });
       return (res.data?.data ?? res.data) as { zone: string | null; label: string | null; fee: number };
-    },
+    }),
   });
   const travelFee = locationType !== "Studio" ? Number(travelQuote?.fee ?? 0) : 0;
   // Only offer locations the photographer actually covers (Areas Covered).
@@ -439,26 +576,48 @@ export default function Booking() {
   }, [allowedLocationTypeList.join("|")]);
   const allowedProvinces = provinces.filter((pv) => provinceAllowed(coverage, pv.name));
   const allowedCities = citiesMunicipalities.filter((c) => cityAllowed(coverage, c.name));
-  const [barangayId, setBarangayId] = useState<number | null>(null);
+  const [barangayId, setBarangayId] = useState<number | null>(restored?.barangayId ?? null);
+
+  // Bumped when the connection returns, so the lists load again.
+  const [locationReload, setLocationReload] = useState(0);
+  useOnReconnect(() => setLocationReload((n) => n + 1));
 
   useEffect(() => {
-    locationService.getProvinces().then(setProvinces).catch(() => setProvinces([]));
-  }, []);
+    offlineFirst("locations:provinces", () => locationService.getProvinces())
+      .then(setProvinces).catch(() => setProvinces([]));
+  }, [locationReload]);
 
+  // Child choices are cleared only when the parent really changes, not when the page first loads.
+  const previousProvinceId = useRef(provinceId);
   useEffect(() => {
-    setCityMunicipalityId(null);
-    setBarangayId(null);
-    setCitiesMunicipalities([]);
+    if (previousProvinceId.current !== provinceId) {
+      previousProvinceId.current = provinceId;
+      setCityMunicipalityId(null);
+      setBarangayId(null);
+      setCitiesMunicipalities([]);
+    }
     if (provinceId == null) return;
-    locationService.getCitiesMunicipalities(provinceId).then(setCitiesMunicipalities).catch(() => setCitiesMunicipalities([]));
-  }, [provinceId]);
+    let cancelled = false;
+    offlineFirst(`locations:cities:${provinceId}`, () => locationService.getCitiesMunicipalities(provinceId))
+      .then((list) => { if (!cancelled) setCitiesMunicipalities(list); })
+      .catch(() => { if (!cancelled) setCitiesMunicipalities([]); });
+    return () => { cancelled = true; };
+  }, [provinceId, locationReload]);
 
+  const previousCityId = useRef(cityMunicipalityId);
   useEffect(() => {
-    setBarangayId(null);
-    setBarangays([]);
+    if (previousCityId.current !== cityMunicipalityId) {
+      previousCityId.current = cityMunicipalityId;
+      setBarangayId(null);
+      setBarangays([]);
+    }
     if (cityMunicipalityId == null) return;
-    locationService.getBarangays(cityMunicipalityId).then(setBarangays).catch(() => setBarangays([]));
-  }, [cityMunicipalityId]);
+    let cancelled = false;
+    offlineFirst(`locations:barangays:${cityMunicipalityId}`, () => locationService.getBarangays(cityMunicipalityId))
+      .then((list) => { if (!cancelled) setBarangays(list); })
+      .catch(() => { if (!cancelled) setBarangays([]); });
+    return () => { cancelled = true; };
+  }, [cityMunicipalityId, locationReload]);
 
   // If the photographer's coverage leaves exactly one province / city, fill it in and lock it.
   const needsPsgcLocation = locationType === "Client Location" || locationType === "Outdoor Location" || locationType === "Other";
@@ -473,12 +632,12 @@ export default function Booking() {
     if (onlyCityId != null && cityMunicipalityId == null) setCityMunicipalityId(onlyCityId);
   }, [needsPsgcLocation, onlyCityId, cityMunicipalityId]);
 
-  const [guestCount, setGuestCount] = useState("");
-  const [notes, setNotes] = useState("");
+  const [guestCount, setGuestCount] = useState(restored?.guestCount ?? "");
+  const [notes, setNotes] = useState(restored?.notes ?? "");
 
-  const [contactName, setContactName] = useState(user?.name || "");
-  const [contactPhone, setContactPhone] = useState("");
-  const [contactEmail, setContactEmail] = useState(user?.email || "");
+  const [contactName, setContactName] = useState(restored?.contactName ?? (user?.name || ""));
+  const [contactPhone, setContactPhone] = useState(restored?.contactPhone ?? "");
+  const [contactEmail, setContactEmail] = useState(restored?.contactEmail ?? (user?.email || ""));
 
   // contactName/contactEmail can init synchronously from useRole()'s user,
   // but the phone number comes from a separate query that resolves after
@@ -499,6 +658,16 @@ export default function Booking() {
   // normalizeAddOn) — NOT the generic mock addOns list from data/photographers.ts,
   // which isn't tied to any actual photographer or backend row.
   const photographerAddOns = (p as any)?.addOns ?? [];
+
+  // Selections are list positions. If fresh data reorders the lists, move them to the same items.
+  const packageIds: number[] = (p?.packages ?? []).map((pk: any) => pk.id);
+  const addOnIdList: string[] = photographerAddOns.map((a: any) => String(a.id));
+  const [knownIds, setKnownIds] = useState({ packageIds, addOnIdList });
+  if (knownIds.packageIds.join() !== packageIds.join() || knownIds.addOnIdList.join() !== addOnIdList.join()) {
+    setKnownIds({ packageIds, addOnIdList });
+    setSelectedPkg((i) => (i >= 0 ? packageIds.indexOf(knownIds.packageIds[i]) : i));
+    setSelectedAddOns((prev) => prev.map((i) => addOnIdList.indexOf(knownIds.addOnIdList[i])).filter((i) => i >= 0));
+  }
   const pkg = p && selectedPkg >= 0 ? p.packages[selectedPkg] ?? null : null;
   // Only offer extra sessions when at least one package of this photographer
   // allows them.
@@ -534,7 +703,7 @@ export default function Booking() {
     : undefined; // no package chosen yet → the server offers start times that are free at that moment
   const calendarPackageId: number | undefined = candidatePkg?.id;
 
-  const [viewMonth, setViewMonth] = useState<Date>(new Date());
+  const [viewMonth, setViewMonth] = useState<Date>(() => (restored?.date ? fromYmd(restored.date) : new Date()));
   const viewMonthStr = `${viewMonth.getFullYear()}-${String(viewMonth.getMonth() + 1).padStart(2, "0")}`;
 
   const { data: monthAvailability, isLoading: loadingAvailability } = useMonthAvailability(
@@ -546,11 +715,15 @@ export default function Booking() {
   // Real bookable start times for the selected date + the package currently
   // in play (see calendarPackageId's fallback logic above). This is what
   // CreateBookingAction.php actually checks at submission.
-  const { data: availableStartTimes = [], isLoading: loadingStartTimes } = useAvailableStartTimes(
+  const {
+    data: availableStartTimes = [], isLoading: loadingStartTimes,
+    isSuccess: startTimesSucceeded, isPlaceholderData: startTimesArePlaceholder,
+  } = useAvailableStartTimes(
     p?.id,
     dateStr,
     calendarPackageId
   );
+  const startTimesLoaded = startTimesSucceeded && !startTimesArePlaceholder;
 
   // Custom-package revalidation only. Step 1's calendar/start-time list
   // above intentionally stays on the fixed-package/general-availability
@@ -581,6 +754,43 @@ export default function Booking() {
     [availableStartTimes]
   );
   const isStartTimeAvailable = startTime !== "" && availableStartTimes.some((t) => t.slice(0, 5) === startTime);
+
+  // ── Open-ended packages: the client picks an estimated end time ──
+  // The photographer set the package as open-ended, so there is no fixed length.
+  // Each button is one hour later than the last; it is only enabled when the whole
+  // window (start -> that end + the package's buffer) is free, which the server checks.
+  const isOpenPkg = packageMode === "fixed" && pkg?.scheduleMode === "open";
+  const [endTime, setEndTime] = useState(restored?.endTime ?? "");
+  const endHourOptions = useMemo(() => {
+    if (!isOpenPkg || !startTime) return [] as number[];
+    const startMin = toMinutes(startTime);
+    const maxHours = Math.min(12, Math.floor((1439 - startMin) / 60)); // same day only
+    return Array.from({ length: Math.max(maxHours, 0) }, (_, i) => i + 1);
+  }, [isOpenPkg, startTime]);
+  const endQueries = useQueries({
+    queries: endHourOptions.map((h) => {
+      const q = availableStartTimesQuery(p?.id, dateStr, pkg?.id, undefined, h * 60);
+      return { ...q, enabled: q.enabled && isOpenPkg };
+    }),
+  });
+  const endOptions = endHourOptions.map((h, i) => {
+    const q = endQueries[i];
+    const total = toMinutes(startTime) + h * 60;
+    return {
+      hours: h,
+      time: `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`,
+      checking: !!q?.isFetching,
+      available: !q?.isFetching && !!q?.data?.some((t: string) => t.slice(0, 5) === startTime.slice(0, 5)),
+    };
+  });
+  // A new start time, date or package invalidates the previous estimate.
+  const endTimeBasis = `${startTime}|${dateStr}|${pkg?.id}|${packageMode}`;
+  const previousEndTimeBasis = useRef(endTimeBasis);
+  useEffect(() => {
+    if (previousEndTimeBasis.current === endTimeBasis) return;
+    previousEndTimeBasis.current = endTimeBasis;
+    setEndTime("");
+  }, [endTimeBasis]);
 
   // AM/PM is purely a display grouping of the SAME sortedStartTimes the
   // server already validated against booking hours, blocked dates, existing
@@ -620,11 +830,45 @@ export default function Booking() {
   // Clear a picked start time that is no longer offered on the Date & Time step
   // (e.g. the 5-hour notice window moved past it while the page stayed open).
   useEffect(() => {
-    if (step !== 0 || !startTime || loadingStartTimes) return;
+    if (step !== 0 || !startTime || !startTimesLoaded) return;
     if (!availableStartTimes.some((t) => t.slice(0, 5) === startTime)) {
       setStartTime("");
     }
-  }, [step, startTime, availableStartTimes, loadingStartTimes]);
+  }, [step, startTime, availableStartTimes, startTimesLoaded]);
+
+  // After a restore, and after reconnecting, ask the server whether the saved time is still open.
+  const queryClient = useQueryClient();
+  const [scheduleCheck, setScheduleCheck] = useState(restored?.date && restored.startTime ? 1 : 0);
+  useOnReconnect(() => setScheduleCheck((n) => n + 1));
+  useEffect(() => {
+    if (!scheduleCheck || !p?.id || !dateStr || !startTime) return;
+    let cancelled = false;
+    queryClient
+      .fetchQuery({
+        queryKey: ["availability", "recheck", p.id, dateStr, calendarPackageId, scheduleCheck],
+        queryFn: () => publicAvailabilityService.getAvailableStartTimes(p.id, dateStr, calendarPackageId),
+        networkMode: "always",
+        staleTime: 0,
+        gcTime: 0,
+        retry: 2,
+      })
+      .then((times) => {
+        if (cancelled || times.some((t) => t.slice(0, 5) === startTime)) return;
+        setStartTime("");
+        if (times.length === 0) setDate(undefined);
+        setStep(0);
+        toast.error("Your saved schedule is no longer available. Please pick another. Your other details are kept.", { id: "schedule-gone" });
+      })
+      .catch(() => { /* Still unreachable. The server checks again on submit. */ });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scheduleCheck]);
+
+  // Tell the client what had to change while restoring the draft.
+  useEffect(() => {
+    restored?.notices.forEach((message) => toast(message, { id: message, duration: 7000 }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const isDateUnavailable = (d: Date) => {
     const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const status = monthAvailability?.[ds];
@@ -704,7 +948,7 @@ export default function Booking() {
 
   // undefined = no known duration (package left it open) -> no end time.
   const durationHoursForEstimate =
-    packageMode === "fixed" ? (pkg?.scheduleMode === "open" ? undefined : (pkg?.hours ?? undefined))
+    packageMode === "fixed" ? (pkg?.scheduleMode === "open" ? (endTime && startTime ? (toMinutes(endTime) - toMinutes(startTime)) / 60 : undefined) : (pkg?.hours ?? undefined))
     : isUnitModel ? (rates.coverageHours ?? undefined)
     : rates.hourlyRate != null ? (customHours ?? rates.minHours ?? 1)
     : selectedDurationExtra ? (selectedDurationExtra as any).durationMinutes / 60
@@ -898,24 +1142,37 @@ export default function Booking() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSlidingCustom, allScheduleEntries, sessionCustomHours]);
 
-  if (loadingPhotographer) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <p className="text-sm text-muted-foreground">Loading booking…</p>
-      </div>
-    );
-  }
+  // ── Save the unfinished booking on this device ──
+  const submitted = useRef(false);
+  const draft: BookingDraft<SessionDraft> = {
+    step, packageMode,
+    packageId: packageIds[selectedPkg] ?? null,
+    addOnIds: selectedAddOns.map((i) => addOnIdList[i]).filter(Boolean),
+    customExtraIds: customBuild.selectedExtraIds,
+    customHours, customPeople,
+    date: dateStr, startTime, endTime,
+    showMultiSchedule, additionalSchedules, sessionCustomHours,
+    eventType, specificEventType, locationType, eventAddress,
+    provinceId, cityMunicipalityId, barangayId,
+    guestCount, notes, contactName, contactPhone, contactEmail,
+  };
+  // Nothing is saved until the client has actually entered something.
+  const hasProgress = step > 0 || !!(date || eventType || eventAddress || guestCount || notes);
+  useEffect(() => {
+    // No token means the client logged out (possibly in another tab): don't write the draft back.
+    if (submitted.current || !user || role !== "client" || !getAuthToken()) return;
+    if (hasProgress) saveBookingDraft(user.id, p.id, draft);
+    else removeBookingDraft(user.id, p.id);
+  });
 
-  if (!photographer || !p) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="font-heading font-bold text-xl mb-2">Photographer not found</h2>
-          <Link to="/explore"><Button>Back to Explore</Button></Link>
-        </div>
-      </div>
-    );
-  }
+  const handleStartOver = () => {
+    if (!window.confirm("Clear everything you entered for this booking?")) return;
+    submitted.current = true; // stop this form from saving again
+    if (user) removeBookingDraft(user.id, p.id);
+    onStartOver();
+  };
+
+  if (!photographer || !p) return null;
 
   const toggleAddOn = (i: number) => {
     setSelectedAddOns((prev) => prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]);
@@ -965,7 +1222,7 @@ export default function Booking() {
   const packageName = packageMode === "fixed" ? (pkg?.name ?? "—") : "Custom Package";
   const packagePhotos = packageMode === "fixed" ? (pkg?.photos ?? 0) : 0;
 
-  const subtotal = travelFee + packagePrice + (packageMode === "fixed" ? selectedAddOns.reduce((sum, i) => sum + photographerAddOns[i].price, 0) : 0);
+  const subtotal = travelFee + packagePrice + (packageMode === "fixed" ? selectedAddOns.reduce((sum, i) => sum + (photographerAddOns[i]?.price ?? 0), 0) : 0);
 
   // Live itemized breakdown — drives the sidebar and the Review step.
   const baseBreakdown: PriceLine[] = (() => {
@@ -1119,7 +1376,14 @@ export default function Booking() {
         if (!date) return { ok: false, reason: "Please pick an event date to continue." };
         if (dayConflict) return { ok: false, reason: "This date is fully booked — choose another date or try an alternative provider below." };
         if (!startTime) return { ok: false, reason: "Please choose a start time for your event." };
-        if (!isStartTimeAvailable) return { ok: false, reason: "That start time isn't open — please pick a time the photographer is available." };
+        if (!isStartTimeAvailable) {
+          return {
+            ok: false,
+            reason: !online && !startTimesLoaded
+              ? "Availability can't be checked while you're offline. Reconnect to continue."
+              : "That start time isn't open — please pick a time the photographer is available.",
+          };
+        }
         for (const sch of additionalSchedules) {
           if (!sch.date || !sch.startTime) {
             return { ok: false, reason: "Please give every additional day a date and start time — or remove the incomplete one." };
@@ -1175,6 +1439,14 @@ export default function Booking() {
             ok: false,
             reason: `"${pkg.name}" doesn't fit starting at ${prettyTime(startTime)} — the photographer is busy or closed for part of it. Pick another package, or go back and choose a different start time.`,
           };
+        }
+        // Open-ended package: an estimated end time is required, and it must still be free.
+        if (isOpenPkg) {
+          if (!endTime) return { ok: false, reason: "Please choose an estimated end time to continue." };
+          const chosen = endOptions.find((o) => o.time === endTime);
+          if (!chosen || !chosen.available) {
+            return { ok: false, reason: "That end time isn't available. Please choose another one." };
+          }
         }
         // The chosen package/hours can change which slots fit each session.
         if (additionalSchedules.length > 0) {
@@ -1269,6 +1541,7 @@ export default function Booking() {
     (step === 0 && ((!!dateStr && loadingStartTimes) || sessionsChecking)) ||
     (step === 2 && (
       sessionsChecking ||
+      (isOpenPkg && endOptions.some((o) => o.checking)) ||
       (packageMode === "fixed" && selectedPkg >= 0 && !!packageFitQueries[selectedPkg]?.isFetching) ||
       (packageMode === "custom" && (
         (!!dateStr && customDurationMinutesForRevalidation != null && loadingCustomRevalidation)
@@ -1369,6 +1642,7 @@ export default function Booking() {
         ...(packageMode === "fixed"
           ? {
               package_id: (pkg as any)?.id,
+              ...(isOpenPkg && endTime ? { duration_minutes: toMinutes(endTime) - toMinutes(startTime) } : {}),
               ...(selectedAddOns.length
                 ? { add_on_ids: selectedAddOns.map((i) => Number(photographerAddOns[i].id)) }
                 : {}),
@@ -1388,12 +1662,18 @@ export default function Booking() {
       };
 
       const booking = await bookingService.create(payload);
+      submitted.current = true;
+      if (user) removeBookingDraft(user.id, p.id);
       toast.success("Booking request submitted successfully!");
       setIsConfirmModalOpen(false);
       navigate(`/booking-sent/${booking.id}`);
     } catch (error) {
       console.error("Submission failed", error);
-      toast.error(error instanceof Error ? error.message : "There was an error submitting your request. Please try again.");
+      toast.error(
+        !navigator.onLine
+          ? "You're offline. Your details are saved. After reconnecting, check My Bookings before submitting again."
+          : error instanceof Error ? error.message : "There was an error submitting your request. Please try again."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -1517,6 +1797,23 @@ export default function Booking() {
             </div>
           ))}
         </div>
+
+        {!online && (
+          <div role="status" className="mb-5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2">
+            <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <p className="text-xs">
+              You're offline. Your details are saved on this device. Availability and prices may be out of date,
+              and you need internet to submit.
+            </p>
+          </div>
+        )}
+
+        {hasProgress && (
+          <p className="mb-4 text-center text-xs text-muted-foreground">
+            Your progress is saved on this device.{" "}
+            <button type="button" onClick={handleStartOver} className="underline hover:text-foreground">Start over</button>
+          </p>
+        )}
 
         {!currentValidation.ok && !isCheckingAvailability && !eventTypeError && (
           <div className="mb-5 p-3 rounded-xl bg-accent/10 border border-accent/30 flex items-start gap-2 animate-fade-in">
@@ -2031,6 +2328,24 @@ export default function Booking() {
                   </div>
                 )}
 
+                {locationType !== "Studio" && (
+                  <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs flex items-start gap-2 animate-fade-in">
+                    <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-primary" />
+                    {loadingTravel ? (
+                      <span className="text-muted-foreground">Checking the transportation fee…</span>
+                    ) : travelError ? (
+                      <span className="text-destructive">Couldn't load the transportation fee. You'll still see the final amount before you confirm.</span>
+                    ) : travelQuote ? (
+                      <span className="text-muted-foreground">
+                        Transportation fee{travelQuote.label ? ` (${travelQuote.label})` : ""}:{" "}
+                        <strong className="text-foreground">{travelFee > 0 ? formatPrice(travelFee) : "none"}</strong>. It is added to your total.
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">Choose your province and city to see the transportation fee for that area.</span>
+                    )}
+                  </div>
+                )}
+
                 <div className="space-y-2">
                   <Label htmlFor="guestCount" className="flex items-center gap-1.5">
                     <Users className="w-3 h-3 text-muted-foreground/70" /> Estimated Guests <span className="text-muted-foreground font-normal">(optional)</span>
@@ -2113,8 +2428,8 @@ export default function Booking() {
                       const exceedsMax = !!pk.allowsMultipleSessions && !!pk.maxSessions && additionalSchedules.length + 1 > pk.maxSessions;
                       const doesNotFit = !packageFits(i);
                       return (
+                        <div key={pk.name} className="space-y-3">
                         <button
-                          key={pk.name}
                           type="button"
                           disabled={blockedBySessions || exceedsMax || doesNotFit}
                           onClick={() => setSelectedPkg(i)}
@@ -2154,7 +2469,7 @@ export default function Booking() {
                               )}
                               {!blockedBySessions && !exceedsMax && doesNotFit && (
                                 <p className="text-[11px] text-destructive mt-1.5">
-                                  Doesn't fit at {prettyTime(startTime)} — an existing booking or the photographer's buffer is in the way. Choose another start time to use this package.
+                                  Doesn't fit at {prettyTime(startTime)} — it would run past the photographer's closing time, a blocked time, or another booking. Choose an earlier start time to use this package.
                                 </p>
                               )}
                             </div>
@@ -2175,6 +2490,46 @@ export default function Booking() {
                             </ul>
                           </div>
                         </button>
+                {isOpenPkg && selectedPkg === i && (
+                  <div className="p-4 rounded-xl border border-border space-y-3 animate-fade-in">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                        <Clock className="w-4 h-4 text-primary" />
+                      </div>
+                      <div>
+                        <p className="font-medium text-sm">Estimated end time <span className="text-destructive">*</span></p>
+                        <p className="text-xs text-muted-foreground">Your session starts at {prettyTime(startTime)}. When do you expect to finish?</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2 text-[11px] text-muted-foreground rounded-lg bg-muted/50 p-2.5">
+                      <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>Pick a little later than you expect. The booking may run late, and this time keeps the photographer free for you. Final timing can be discussed with your photographer.</span>
+                    </div>
+                    {endOptions.length === 0 ? (
+                      <p className="text-xs text-destructive">No later time is available on this day. Choose an earlier start time.</p>
+                    ) : (
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                        {endOptions.map((o) => (
+                          <button
+                            key={o.time}
+                            type="button"
+                            disabled={!o.available}
+                            onClick={() => setEndTime(o.time)}
+                            className={cn(
+                              "px-3 py-2 rounded-lg border text-sm font-medium transition-colors flex items-center justify-center gap-1.5",
+                              endTime === o.time ? "border-primary bg-primary text-primary-foreground" : "border-border hover:border-primary/40",
+                              !o.available && "opacity-40 cursor-not-allowed line-through hover:border-border"
+                            )}
+                          >
+                            {o.checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : prettyTime(o.time)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {endTime && <p className="text-xs text-muted-foreground">Coverage: {prettyTime(startTime)} – {prettyTime(endTime)}</p>}
+                  </div>
+                )}
+                        </div>
                       );
                     })}
                   </div>
@@ -2275,8 +2630,8 @@ export default function Booking() {
                         {primaryHourCap < (rates.maxHours ?? 12) && (
                           <p className="text-xs text-amber-600 dark:text-amber-400">
                             {primaryHourCap < (rates.minHours ?? 1)
-                              ? "The minimum coverage doesn't fit at this start time (another booking, the photographer's buffer, or another session is in the way). Go back and pick a different start time or date."
-                              : `Another booking, buffer period or session follows this start time, so coverage can be at most ${primaryHourCap} hour${primaryHourCap === 1 ? "" : "s"}. For more, go back and choose an earlier start time.`}
+                              ? "The minimum coverage doesn't fit at this start time (it would pass the closing time, a blocked time, or another booking). Go back and pick an earlier start time or another date."
+                              : `The closing time, a blocked time or another booking follows this start time, so coverage can be at most ${primaryHourCap} hour${primaryHourCap === 1 ? "" : "s"}. For more, go back and choose an earlier start time.`}
                           </p>
                         )}
                         <p className="text-xs text-muted-foreground border-t border-border/50 pt-2">

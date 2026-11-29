@@ -1,6 +1,9 @@
 import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
 import api from "@/lib/api";
 import { getAuthToken, setAuthToken, clearAuthToken } from "@/lib/tokenStorage";
+import { readCache, writeCache, removeCache } from "@/lib/offlineCache";
+import { removeAllBookingDrafts } from "@/lib/bookingDraft";
+import { useOnReconnect } from "@/hooks/useOnlineStatus";
 
 export type AccountType = "client" | "photographer" | "administrator";
 export type AccountStatus = "active" | "suspended" | "deactivated";
@@ -52,6 +55,9 @@ type RoleContextType = {
 
 
 const RoleContext = createContext<RoleContextType | undefined>(undefined);
+
+// Copy of the logged-in CLIENT, used only when the server can't be reached.
+const SAVED_USER_KEY = "auth:client";
 
 // Clients have no dashboard anymore — "/" (the public Home page, personalized
 // via the navbar) IS their home. Studio/admin are unchanged.
@@ -142,6 +148,33 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const justLoggedOutRef = useRef(false);
+  // True while we are showing the saved client because /auth/me was unreachable.
+  const usingSavedUserRef = useRef(false);
+
+  useEffect(() => {
+    if (!user) return;
+    if (user.accountType === "client") writeCache(SAVED_USER_KEY, user);
+    else removeCache(SAVED_USER_KEY);
+  }, [user]);
+
+  // Back online: confirm the saved login with the server. A 401 is handled in lib/api.ts.
+  useOnReconnect(async () => {
+    if (!usingSavedUserRef.current || !getAuthToken()) return;
+    try {
+      const res = await api.get("/auth/me");
+      const nextUser = await buildUser(res.data?.data ?? res.data, { skipPhoto: true });
+      usingSavedUserRef.current = false;
+      if (nextUser.accountStatus !== "active") {
+        clearAuthToken();
+        removeCache(SAVED_USER_KEY);
+        setUser(null);
+        return;
+      }
+      setUser((prev) => ({ ...nextUser, profilePhotoUrl: prev?.profilePhotoUrl ?? null }));
+    } catch {
+      // Still unreachable; try again on the next reconnect.
+    }
+  });
 
   // On app load: if a token exists, ask the backend who we are (source of truth),
   // rather than trusting whatever was last cached in localStorage.
@@ -151,6 +184,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     const bootstrap = async () => {
       const token = getAuthToken();
       if (!token) {
+        removeCache(SAVED_USER_KEY);
         setIsLoading(false);
         return;
       }
@@ -164,6 +198,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
           if (nextUser.accountStatus !== "active") {
             // Suspended/deactivated since the last visit: drop the stale token.
             clearAuthToken();
+            removeCache(SAVED_USER_KEY);
             if (!cancelled) {
               setUser(null);
               setIsLoading(false);
@@ -188,7 +223,21 @@ export function RoleProvider({ children }: { children: ReactNode }) {
           // Only a 401 means the token is really invalid/expired -> log out.
           if (status === 401) {
             clearAuthToken();
+            removeCache(SAVED_USER_KEY);
             break;
+          }
+          // No answer or a server error: stay signed in with the saved client.
+          const unreachable = !status || status === 429 || status >= 500;
+          if (unreachable && (!navigator.onLine || attempt === maxAttempts)) {
+            const saved = readCache<User>(SAVED_USER_KEY);
+            if (saved) {
+              usingSavedUserRef.current = true;
+              if (!cancelled) {
+                setUser(saved);
+                setIsLoading(false);
+              }
+              return;
+            }
           }
           // Anything else (network, 429, 5xx): keep the token and retry.
           if (attempt < maxAttempts) {
@@ -236,6 +285,9 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     } catch {
       // Even if the server call fails, the user should still be signed out locally.
     } finally {
+      if (user) removeAllBookingDrafts(user.id);
+      removeCache(SAVED_USER_KEY);
+      usingSavedUserRef.current = false;
       clearAuthToken();
       setUser(null);
     }

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { publicAvailabilityService } from "@/services/publicAvailabilityService";
+import { offlineFirst } from "@/lib/offlineCache";
 
 export function useMonthAvailability(
   photographerId: string | undefined,
@@ -10,7 +11,11 @@ export function useMonthAvailability(
 ) {
   return useQuery({
     queryKey: ["availability", "calendar", photographerId, month, packageId, customDurationMinutes, sessionDurationMinutes],
-    queryFn: () => publicAvailabilityService.getMonthSummary(photographerId!, month, packageId, customDurationMinutes, sessionDurationMinutes),
+    queryFn: () => offlineFirst(
+      `availability:calendar:${photographerId}:${month}:${packageId}:${customDurationMinutes}:${sessionDurationMinutes}`,
+      () => publicAvailabilityService.getMonthSummary(photographerId!, month, packageId, customDurationMinutes, sessionDurationMinutes),
+    ),
+    networkMode: "always" as const,
     enabled: !!photographerId,
     staleTime: 0,
     refetchOnMount: "always" as const,
@@ -27,7 +32,11 @@ export function availableStartTimesQuery(
 ) {
   return {
     queryKey: ["availability", "slots", photographerId, date, packageId, customDurationMinutes, sessionDurationMinutes],
-    queryFn: () => publicAvailabilityService.getAvailableStartTimes(photographerId!, date, packageId, customDurationMinutes, sessionDurationMinutes),
+    queryFn: () => offlineFirst(
+      `availability:slots:${photographerId}:${date}:${packageId}:${customDurationMinutes}:${sessionDurationMinutes}`,
+      () => publicAvailabilityService.getAvailableStartTimes(photographerId!, date, packageId, customDurationMinutes, sessionDurationMinutes),
+    ),
+    networkMode: "always" as const,
     enabled: !!photographerId && !!date,
     staleTime: 0,
     refetchOnMount: "always" as const,

@@ -357,6 +357,8 @@ export const photographerService = {
         };
       } catch {
         // custom-package fetch failing shouldn't break the whole profile load
+        // The flag stops the booking page from replacing saved rates with these defaults.
+        (profile as PublicProfile & { customPackageUnavailable?: boolean }).customPackageUnavailable = true;
       }
 
       return profile;
