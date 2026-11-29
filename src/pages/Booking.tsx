@@ -568,7 +568,7 @@ function BookingForm({ loadedPhotographer, onStartOver }: { loadedPhotographer: 
 
   // Only studio owners can be booked at "Studio" (false = explicitly not a studio owner).
   const allowedLocationTypeList = allowedLocationTypes(coverage, locationTypes)
-    .filter((t) => t !== "Studio" || (rawPhotographer?.isstudioowner ?? rawPhotographer?.type === "Studio"));
+    .filter((t) => t !== "Studio" || (rawPhotographer?.isStudioOwner ?? rawPhotographer?.type === "Studio"));
   useEffect(() => {
     if (allowedLocationTypeList.length > 0 && !allowedLocationTypeList.includes(locationType)) {
       setLocationType(allowedLocationTypeList[0]);
@@ -929,6 +929,8 @@ function BookingForm({ loadedPhotographer, onStartOver }: { loadedPhotographer: 
     for (const extra of rates.extras ?? []) {
       const key = (extra as any).tierName as string | undefined;
       if (!key) continue;
+      // Location pricing comes from the photographer's transportation fees (Details step), not a package tier.
+      if (key.trim().toLowerCase() === "location") continue;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(extra);
     }
@@ -1096,6 +1098,12 @@ function BookingForm({ loadedPhotographer, onStartOver }: { loadedPhotographer: 
   const packageFitQueries = useQueries({
     queries: (p?.packages ?? []).map((pk) => availableStartTimesQuery(p?.id, dateStr, pk.id)),
   });
+  // A package that lists events is only for those events (empty list = any event).
+  const packageMatchesEvent = (pk: any) => {
+    const types: string[] = pk?.eventTypes ?? [];
+    const chosen = eventType.toLowerCase().trim().replace(/\s+/g, "_");
+    return types.length === 0 || !chosen || types.includes(chosen);
+  };
   const packageFits = (i: number) => {
     const data = packageFitQueries[i]?.data;
     return !startTime || !data || startMatches(data, startTime);
@@ -1429,6 +1437,9 @@ function BookingForm({ loadedPhotographer, onStartOver }: { loadedPhotographer: 
         return { ok: true };
             case 2:
         if (packageMode === "fixed" && !pkg) return { ok: false, reason: "Please select a package to continue." };
+        if (packageMode === "fixed" && pkg && !packageMatchesEvent(pkg)) {
+          return { ok: false, reason: `"${pkg.name}" isn't offered for ${eventType}. Please choose another package.` };
+        }
         // A timed package must fit at the start time chosen earlier. Open-ended
         // packages only need the start itself to be free (already checked).
         if (
@@ -2426,7 +2437,8 @@ function BookingForm({ loadedPhotographer, onStartOver }: { loadedPhotographer: 
                     {p.packages.map((pk, i) => {
                       const blockedBySessions = additionalSchedules.length > 0 && !pk.allowsMultipleSessions;
                       const exceedsMax = !!pk.allowsMultipleSessions && !!pk.maxSessions && additionalSchedules.length + 1 > pk.maxSessions;
-                      const doesNotFit = !packageFits(i);
+                      const wrongEvent = !packageMatchesEvent(pk);
+                      const doesNotFit = !packageFits(i) || wrongEvent;
                       return (
                         <div key={pk.name} className="space-y-3">
                         <button
@@ -2451,6 +2463,11 @@ function BookingForm({ loadedPhotographer, onStartOver }: { loadedPhotographer: 
                                 )}
                               </div>
                               <p className="text-sm text-muted-foreground mt-1">{pk.description}</p>
+                              {((pk as any).eventTypes ?? []).length > 0 && ((pk as any).eventTypes ?? []).length < systemEventTypes.length && (
+                                <p className="text-[11px] text-muted-foreground mt-1">
+                                  For: <span className="capitalize">{((pk as any).eventTypes as string[]).map((t) => t.replace(/_/g, " ")).join(", ")}</span>
+                                </p>
+                              )}
                               <p className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1">
                                 <Clock className="w-3.5 h-3.5" />
                                 {pk.hours != null && pk.hours > 0
@@ -2467,7 +2484,13 @@ function BookingForm({ loadedPhotographer, onStartOver }: { loadedPhotographer: 
                                   This package covers up to {pk.maxSessions} session{pk.maxSessions === 1 ? "" : "s"} — you have {additionalSchedules.length + 1}. Remove a session (Date & Time step) to choose it.
                                 </p>
                               )}
-                              {!blockedBySessions && !exceedsMax && doesNotFit && (
+                              {wrongEvent && (
+                                <p className="text-[11px] text-destructive mt-1.5">
+                                  Not offered for {eventType || "this event"}. This package is for:{" "}
+                                  <span className="capitalize">{((pk as any).eventTypes ?? []).map((t: string) => t.replace(/_/g, " ")).join(", ")}</span>.
+                                </p>
+                              )}
+                              {!blockedBySessions && !exceedsMax && !wrongEvent && doesNotFit && (
                                 <p className="text-[11px] text-destructive mt-1.5">
                                   Doesn't fit at {prettyTime(startTime)} — it would run past the photographer's closing time, a blocked time, or another booking. Choose an earlier start time to use this package.
                                 </p>

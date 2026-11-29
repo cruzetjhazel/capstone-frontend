@@ -22,6 +22,7 @@ interface RawPackage {
   status: PackageStatus;
   created_at: string;
   updated_at: string;
+  event_types?: string[] | null;
 }
 
 export interface PackageRecord {
@@ -35,6 +36,7 @@ export interface PackageRecord {
   outdoorPrice: number | null;
   durationMinutes: number | null;
   bufferMinutes: number;
+  eventTypes: string[]; // empty = any event
   scheduleMode: "timed" | "open";
   allowsMultipleSessions: boolean;
   maxSessions: number | null;
@@ -52,6 +54,7 @@ export interface PackageInput {
   schedule_mode?: "timed" | "open";
   allows_multiple_sessions?: boolean;
   max_sessions?: number | null;
+  event_types?: string[];
 }
 
 function toPackage(raw: RawPackage): PackageRecord {
@@ -64,6 +67,7 @@ function toPackage(raw: RawPackage): PackageRecord {
     outdoorPrice: raw.outdoor_price == null ? null : Number(raw.outdoor_price),
     durationMinutes: raw.duration_minutes ?? null,
     bufferMinutes: raw.buffer_minutes ?? 0,
+    eventTypes: raw.event_types ?? [],
     scheduleMode: raw.schedule_mode === "open" ? "open" : "timed",
     allowsMultipleSessions: Boolean(raw.allows_multiple_sessions),
     maxSessions: raw.max_sessions ?? null,

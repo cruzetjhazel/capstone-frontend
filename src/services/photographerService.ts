@@ -162,6 +162,8 @@ function normalizePackage(raw: Record<string, unknown>) {
           : [],
     duration_minutes: durationMinutes ?? null,
     buffer_minutes: toNumber(raw.buffer_minutes, 0),
+    // Events this package covers (empty = any event).
+    eventTypes: Array.isArray(raw.event_types) ? (raw.event_types as unknown[]).map(String) : [],
   };
 }
 
@@ -229,8 +231,8 @@ function normalizeProfile(raw: RawPhotographerProfile): PublicProfile {
     id: String(raw.id),
     name,
     type,
-    isfreelancer: raw.is_freelancer,
-    isstudioowner: raw.is_studio_owner,
+    isFreelancer: raw.is_freelancer,
+    isStudioOwner: raw.is_studio_owner,
     specialty: raw.services?.[0] ?? raw.style?.[0] ?? "Photography",
     rating: toNumber(averageRating),
     reviews: toNumber(reviewCount),

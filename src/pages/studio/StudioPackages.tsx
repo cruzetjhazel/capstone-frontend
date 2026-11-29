@@ -124,6 +124,18 @@ function ModalShell({
   );
 }
 
+const PACKAGE_EVENT_OPTIONS = [
+  { value: "wedding", label: "Wedding" },
+  { value: "birthday", label: "Birthday" },
+  { value: "prenup", label: "Prenup" },
+  { value: "graduation", label: "Graduation" },
+  { value: "portrait", label: "Portrait" },
+  { value: "corporate_event", label: "Corporate Event" },
+  { value: "product_photography", label: "Product Photography" },
+  { value: "family_event", label: "Family Event" },
+  { value: "other", label: "Other" },
+];
+
 // ---------- package form (create / edit) ----------
 interface PackageFormState {
   name: string;
@@ -136,12 +148,13 @@ interface PackageFormState {
   scheduleMode: "timed" | "open";
   allowsMultipleSessions: boolean;
   maxSessions: number | "";
+  eventTypes: string[]; // empty = not chosen yet
 }
 function emptyPackageForm(): PackageFormState {
   return {
     name: "", price: 2500, description: "", inclusions: [],
     durationMinutes: DEFAULT_DURATION_MINUTES, bufferMinutes: 0, scheduleMode: "timed",
-    allowsMultipleSessions: false, maxSessions: "",
+    allowsMultipleSessions: false, maxSessions: "", eventTypes: [],
   };
 }
 function packageFormFromRecord(p: PackageRecord): PackageFormState {
@@ -152,7 +165,7 @@ function packageFormFromRecord(p: PackageRecord): PackageFormState {
         : { name: i.name ?? "", detail: i.detail ?? "" }
     ),
     durationMinutes: p.durationMinutes ?? 0, bufferMinutes: p.bufferMinutes, scheduleMode: OPEN_ENDED_ENABLED ? p.scheduleMode : "timed",
-    allowsMultipleSessions: p.allowsMultipleSessions, maxSessions: p.maxSessions ?? "",
+    allowsMultipleSessions: p.allowsMultipleSessions, maxSessions: p.maxSessions ?? "", eventTypes: p.eventTypes ?? [],
   };
 }
 
@@ -186,13 +199,15 @@ function PackageFormModal({
       ? "Maximum sessions can't be more than 15."
       : "";
 
-  const canSubmit = !nameError && !priceError && !durationError && !bufferError && !sessionsError;
+  const eventTypesError = form.eventTypes.length === 0 ? "Choose the events this package covers, or tap All events." : "";
+  const canSubmit = !nameError && !priceError && !durationError && !bufferError && !sessionsError && !eventTypesError;
 
   // Red borders and messages appear after the first click, then update as the user fixes them.
   const showName = attempted ? nameError : "";
   const showPrice = attempted ? priceError : "";
   const showDuration = attempted ? durationError : "";
   const showBuffer = attempted ? bufferError : "";
+  const showEventTypes = attempted ? eventTypesError : "";
 
   const handleSubmit = () => {
     setAttempted(true);
@@ -213,6 +228,7 @@ function PackageFormModal({
       schedule_mode: form.scheduleMode,
       allows_multiple_sessions: form.allowsMultipleSessions,
       max_sessions: form.allowsMultipleSessions && form.maxSessions !== "" ? Number(form.maxSessions) : null,
+      event_types: form.eventTypes,
     });
   };
 
@@ -234,19 +250,54 @@ function PackageFormModal({
         {showPrice && <p className="text-[11px] text-destructive">{showPrice}</p>}
       </div>
 
+      <div className="space-y-1.5">
+        <Label className="text-xs">
+          Events this package covers <span className="text-destructive">*</span>
+        </Label>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => set({ eventTypes: form.eventTypes.length === PACKAGE_EVENT_OPTIONS.length ? [] : PACKAGE_EVENT_OPTIONS.map((o) => o.value) })}
+            className={cn(
+              "px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors",
+              form.eventTypes.length === PACKAGE_EVENT_OPTIONS.length ? "bg-primary text-primary-foreground border-primary" : "border-primary/40 text-primary hover:bg-primary/10",
+            )}
+          >
+            All events
+          </button>
+          {PACKAGE_EVENT_OPTIONS.map((o) => {
+            const active = form.eventTypes.includes(o.value);
+            return (
+              <button
+                key={o.value}
+                type="button"
+                onClick={() => set({ eventTypes: active ? form.eventTypes.filter((v) => v !== o.value) : [...form.eventTypes, o.value] })}
+                className={cn(
+                  "px-3 py-1.5 rounded-full text-xs font-medium border transition-colors",
+                  active ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:bg-muted",
+                )}
+              >
+                {o.label}
+              </button>
+            );
+          })}
+        </div>
+        {showEventTypes && <p className="text-[11px] text-destructive">{showEventTypes}</p>}
+      </div>
+
       <div className={cn("rounded-lg border border-border p-3 flex items-start justify-between gap-3", !OPEN_ENDED_ENABLED && "hidden")}>
         <div>
-          <p className="text-xs font-semibold">Open-ended (start time only)</p>
+          <p className="text-xs font-semibold">Open-ended package</p>
           <p className="text-[11px] text-muted-foreground">
-            For weddings and big events that may run long or continue another day. Clients pick a start time only;
-            no end time is reserved and you confirm the schedule yourself. Leave off for short shoots (solo, model, etc.).
+            Turn this on for events with no set length, like weddings or christenings. Instead of a fixed duration,
+            the client picks a start time and an estimated end time. Turn it off for short shoots with a set length.
           </p>
         </div>
         <Switch checked={isOpen} onCheckedChange={(v) => set({ scheduleMode: v ? "open" : "timed" })} />
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1">
-          <Label className="text-xs">{isOpen ? "Typical length (minutes)" : "Session Duration (minutes)"} <span className="text-muted-foreground font-normal">{isOpen ? "(info only, optional)" : "(required)"}</span></Label>
+          <Label className="text-xs">{isOpen ? "Typical length (minutes)" : "Session Duration (minutes)"} <span className="text-muted-foreground font-normal">{isOpen ? "(optional, for client reference)" : "(required)"}</span></Label>
           <Input
             type="number" min={1} className={`h-9 text-sm ${showDuration ? "border-destructive focus-visible:ring-destructive" : ""}`}
             placeholder="No fixed duration"
@@ -263,7 +314,7 @@ function PackageFormModal({
       </div>
       <p className="text-[11px] text-muted-foreground -mt-2">
         {isOpen
-          ? "Only the start time is checked. No end time is assumed and nothing after it is blocked automatically. You review and confirm each request yourself."
+          ? "This is only a guide shown to clients. They choose their own end time, and your calendar is blocked from the start to that end time. The event may run late, so you can adjust the schedule with the client."
           : "After each booking, this time stays blocked for packing up and travel, so clients can't book you back-to-back."}
       </p>
 
