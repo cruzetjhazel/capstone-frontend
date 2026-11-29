@@ -90,6 +90,13 @@ export default function StudioEarnings() {
     loadPayments();
   }, []);
 
+  // Lock page scroll while any modal is open.
+  useEffect(() => {
+    const open = !!selectedPayment || isOnsiteModalOpen || !!confirmAction;
+    document.body.style.overflow = open ? "hidden" : "";
+    return () => { document.body.style.overflow = ""; };
+  }, [selectedPayment, isOnsiteModalOpen, confirmAction]);
+
   // Dynamic Statistics
   const totalEarned = payments
     .filter((p) => getDisplayStatus(p) === "confirmed")
@@ -469,7 +476,7 @@ export default function StudioEarnings() {
           <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
             <div className="bg-card w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl shadow-2xl border border-border/50 flex flex-col">
 
-              <div className="flex items-center justify-between p-5 border-b border-border/50 bg-muted/10 sticky top-0 z-10 backdrop-blur-md">
+              <div className="flex items-center justify-between p-5 border-b border-border/50 bg-card sticky top-0 z-10">
                 <div>
                   <h2 className="text-xl font-heading font-bold">Payment Details</h2>
                   <div className="flex items-center gap-2 mt-1">
@@ -600,7 +607,7 @@ export default function StudioEarnings() {
                 )}
               </div>
 
-              <div className="p-5 border-t border-border/50 bg-muted/10 flex justify-end gap-3 sticky bottom-0 z-10 backdrop-blur-md">
+              <div className="p-5 border-t border-border/50 bg-card flex justify-end gap-3 sticky bottom-0 z-10">
                 {canRecordOnsite && (
                   <Button
                     variant="default"
@@ -620,7 +627,7 @@ export default function StudioEarnings() {
 
         {/* OVERLAY: Confirm Verify / Reject */}
         {confirmAction && selectedPayment && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-4 animate-in fade-in duration-200">
             <div className="bg-card w-full max-w-sm p-6 rounded-xl shadow-2xl border border-border/50 flex flex-col text-center space-y-4">
               <div className={cn("mx-auto w-12 h-12 rounded-full flex items-center justify-center mb-1", confirmAction === "verify" ? "bg-success/10" : "bg-destructive/10")}>
                 {confirmAction === "verify"

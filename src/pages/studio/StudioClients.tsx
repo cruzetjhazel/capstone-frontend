@@ -172,13 +172,7 @@ export default function StudioClients() {
               />
             </div>
 
-            <Button
-              type="button"
-              onClick={handleOpenAdd}
-              className="h-10 px-4 font-medium flex items-center justify-center gap-2"
-            >
-              <Plus className="w-4 h-4" /> Add Walk-in Client
-            </Button>
+
 
             <Button
               type="button"

@@ -207,6 +207,7 @@ export default function ManualBookingDialog({ open, onClose, initialClient = nul
                     key={mode}
                     type="button"
                     disabled={mode === "existing" && walkIns.length === 0}
+                    title={mode === "existing" && walkIns.length === 0 ? "No saved walk-in clients yet. Add one first." : undefined}
                     onClick={() => setClientMode(mode)}
                     className={cn(
                       "px-3 py-1.5 text-xs font-medium rounded-md transition-colors disabled:opacity-50",
