@@ -256,6 +256,10 @@ function toBookingRecord(raw: RawBooking): BookingRecord {
       .map((v) => v.trim())
       .join(", "),
     locationType: raw.location_type ?? null,
+    eventAddress: raw.event_address?.trim() || null,
+    barangayName: raw.barangay?.name ?? null,
+    cityMunicipalityName: raw.city_municipality?.name ?? null,
+    provinceName: raw.province?.name ?? null,
     guestCount: raw.guest_count != null ? String(raw.guest_count) : "",
     notes: "",
     specialRequests: raw.special_requests?.trim() || null,
@@ -287,6 +291,11 @@ function toBookingRecord(raw: RawBooking): BookingRecord {
             ? Number(raw.custom_package_snapshot.hourly_rate)
             : null,
           hours: raw.custom_hours ?? raw.custom_package_snapshot?.hours ?? null,
+          components: (raw.custom_package_snapshot?.components ?? []).map((c) => ({
+            type: c.type,
+            label: c.label,
+            price: Number(c.price_addition),
+          })),
           editedPhotos: findComponent(components, ["edited_photos", "editing"]),
           photographers: findComponent(components, ["photographers", "additional_photographer"]),
           delivery: findComponent(components, ["delivery"]),

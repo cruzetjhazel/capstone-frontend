@@ -26,7 +26,7 @@ import { useToast } from "@/hooks/use-toast";
        import { BudgetResponsePanel } from "@/components/booking/BudgetResponsePanel";
    import { usePhotographerBudgetView } from "@/hooks/useBookingNegotiation";
 import { useRole } from "@/contexts/RoleContext";
-import { cn } from "@/lib/utils";
+import { cn, formatGcashRef } from "@/lib/utils";
 import {
   usePhotographerBooking,
   useAcceptBooking,
@@ -800,11 +800,19 @@ export default function StudioBookingDetail() {
                   <span className="text-muted-foreground">Location:</span>
                   <span className="col-span-2 font-medium capitalize">{booking.locationType.replace(/_/g, " ")}</span>
                 </div>
-                {booking.eventLocation && (
+                {(booking.eventAddress || booking.barangayName || booking.cityMunicipalityName || booking.provinceName) && (
                   <div className="grid grid-cols-3 gap-2">
-                    <span className="text-muted-foreground">Address:</span>
+                    <span className="text-muted-foreground">Venue:</span>
                     <span className="col-span-2 font-medium flex items-start gap-1">
-                      <MapPin className="w-3.5 h-3.5 mt-0.5 shrink-0 text-primary" /> {booking.eventLocation}
+                      <MapPin className="w-3.5 h-3.5 mt-0.5 shrink-0 text-primary" />
+                      <span className="min-w-0 break-words">
+                        {booking.eventAddress && <span className="block">{booking.eventAddress}</span>}
+                        {[booking.barangayName, booking.cityMunicipalityName, booking.provinceName].filter(Boolean).length > 0 && (
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {[booking.barangayName, booking.cityMunicipalityName, booking.provinceName].filter(Boolean).join(", ")}
+                          </span>
+                        )}
+                      </span>
                     </span>
                   </div>
                 )}
@@ -1007,18 +1015,39 @@ export default function StudioBookingDetail() {
                 <div className="border-t border-primary/10 pt-4 space-y-2">
                   <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Payment History</span>                  {bookingPayments.map((p) => (
                     <div key={p.id} className="flex items-center justify-between gap-3 bg-background/80 p-3 rounded-lg border border-border/40 text-xs">
-                      <div>
-                        <p className="font-mono font-semibold text-sm text-foreground">{p.referenceNumber ?? "Onsite payment (cash)"}</p>
+                      <div title={`Date paid (entered by client): ${formatDateOnly(p.paymentDate)}`}>
+                        {p.referenceNumber ? (
+                          <>
+                            <p className="text-[11px] text-muted-foreground">GCash reference no.</p>
+                            <p className="font-mono font-semibold text-sm text-foreground whitespace-nowrap">{formatGcashRef(p.referenceNumber)}</p>
+                          </>
+                        ) : (
+                          <p className="font-semibold text-sm text-foreground">Onsite payment (cash)</p>
+                        )}
                         {p.payerName && <p className="text-muted-foreground">{p.payerName}</p>}
-                        <p className="text-muted-foreground"><span className="font-medium text-foreground/80">Date paid:</span> {formatDateOnly(p.paymentDate)}</p>
                         <p className="text-muted-foreground"><span className="font-medium text-foreground/80">{p.type === "onsite" ? "Recorded:" : "Submitted:"}</span> {formatSubmittedAt(p.createdAt)}</p>
                       </div>
                       <div className="text-right">
                         <p className="font-bold text-primary">₱{p.amount.toLocaleString()}</p>
-                        <p className="text-[10px] uppercase text-muted-foreground">
+                        <p
+  className={cn(
+    "text-[10px] font-semibold uppercase",
+    p.type === "onsite"
+      ? "text-muted-foreground"
+      : String(p.matchingStatus) === "rejected"
+      ? "text-destructive"
+      : ["matched", "manually_verified"].includes(String(p.matchingStatus))
+      ? "text-emerald-600 dark:text-emerald-400"
+      : "text-muted-foreground"
+  )}
+>
   {p.type === "onsite"
     ? "Onsite"
-    : `Online · ${String(p.matchingStatus).replace(/_/g, " ")}`}
+    : String(p.matchingStatus) === "rejected"
+    ? "Rejected"
+    : ["matched", "manually_verified"].includes(String(p.matchingStatus))
+    ? "Verified"
+    : String(p.matchingStatus).replace(/_/g, " ")}
 </p>
                       </div>
                     </div>

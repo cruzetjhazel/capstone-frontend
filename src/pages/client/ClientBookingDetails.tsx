@@ -467,14 +467,11 @@ export default function BookingDetails() {
     !!booking.eventType &&
     !String(booking.packageName ?? "").toLowerCase().includes(String(booking.eventType).toLowerCase());
 
+  const customComponents: { label: string; price: number }[] = (booking.customBuild as any)?.components ?? [];
   const inclusions: { Icon: LucideIcon; label: string }[] = isCustom
-    ? [
-        { Icon: Camera, label: customBuild.editedPhotos?.label || "Standard photos" },
-        { Icon: Users, label: customBuild.photographers?.label || "1 Photographer" },
-        { Icon: Clock, label: customBuild.delivery?.label || "Standard 30 Days" },
-        { Icon: FolderOpen, label: customBuild.rawFiles ? "RAW files included" : "RAW not included" },
-        { Icon: MapPin, label: customBuild.secondLocation ? "Second location included" : "Single location" },
-      ]
+    ? customComponents.length > 0
+      ? customComponents.map((c) => ({ Icon: CheckCircle2, label: c.label }))
+      : [{ Icon: Sparkles, label: "See the price breakdown for your selections" }]
     : [
         { Icon: Camera, label: `${booking.packagePhotos || "300"} edited photos` },
         { Icon: FolderOpen, label: "RAW files included" },
@@ -699,7 +696,18 @@ export default function BookingDetails() {
                   </InfoItem>
                   <InfoItem Icon={MapPin} label="Venue">
                     {booking.eventLocation ? (
-                      booking.eventLocation
+                      (() => {
+                        const v = booking as any;
+                        const area = [v.barangayName, v.cityMunicipalityName, v.provinceName].filter(Boolean).join(", ");
+                        return v.eventAddress ? (
+                          <span className="block min-w-0 break-words">
+                            <span className="block">{v.eventAddress}</span>
+                            {area && <span className="block text-xs font-normal text-muted-foreground">{area}</span>}
+                          </span>
+                        ) : (
+                          booking.eventLocation
+                        );
+                      })()
                     ) : String((booking as any).locationType ?? "").toLowerCase() === "studio" ? (
                       "At the studio"
                     ) : canShowModify && !hasActiveRequest ? (
@@ -729,6 +737,7 @@ export default function BookingDetails() {
                         {guests > 0 ? `${guests} ${guests === 1 ? "guest" : "guests"}` : <span className="text-muted-foreground font-normal">Not provided</span>}
                       </InfoItem>
                     </div>
+
                     <div>
                       <p className="text-xs text-muted-foreground mb-1">Special requests / notes</p>
                       <p className="text-sm text-foreground bg-muted/30 border border-border/40 rounded-lg p-3 whitespace-pre-wrap break-words">
@@ -752,6 +761,14 @@ export default function BookingDetails() {
               })()}
 
               <div className="pt-4 border-t border-border/60">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">Package</p>
+                <p className="text-sm font-medium text-foreground mb-3 flex items-center gap-1.5">
+                  {isCustom ? (
+                    <><Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" /> Customized package</>
+                  ) : (
+                    booking.packageName
+                  )}
+                </p>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">What's included</p>
                 <div className="flex flex-wrap gap-2">
                   {inclusions.map(({ Icon, label }) => (
@@ -970,11 +987,9 @@ export default function BookingDetails() {
                       ) : (
                         <BreakdownRow label="Base fee" value={formatPrice(customBuild.baseFee)} />
                       )}
-                      {customBuild.editedPhotos && <BreakdownRow label={customBuild.editedPhotos.label} value={formatPrice(customBuild.editedPhotos.price)} />}
-                      {customBuild.photographers && <BreakdownRow label={customBuild.photographers.label} value={formatPrice(customBuild.photographers.price)} />}
-                      {customBuild.rawFiles && <BreakdownRow label="RAW files" value={formatPrice(customBuild.rawFiles.price)} />}
-                      {customBuild.secondLocation && <BreakdownRow label="Second location" value={formatPrice(customBuild.secondLocation.price)} />}
-                      {customBuild.delivery && <BreakdownRow label={customBuild.delivery.label} value={formatPrice(customBuild.delivery.price)} />}
+                      {customComponents.map((c, i) => (
+                        <BreakdownRow key={`${c.label}-${i}`} label={c.label} value={formatPrice(c.price)} />
+                      ))}
                       {customBuild.hourlyRate != null && (
                         <p className="text-[11px] text-muted-foreground pt-1">
                           Coverage is the agreed photography period and isn't reduced or refunded if your event ends early.
@@ -998,15 +1013,39 @@ export default function BookingDetails() {
                     <div className="space-y-2 pt-3">
                       <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Payment history</p>
                       {payments.map((p) => (
-                        <div key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-muted/30 px-3 py-1.5">
-                          <div className="min-w-0">
-                            <p className="font-mono font-semibold text-foreground truncate">{p.referenceNumber ? formatGcashRef(p.referenceNumber) : "Onsite payment (cash)"}</p>
-                            <p className="text-muted-foreground"><span className="font-medium text-foreground/80">Date paid:</span> {formatDateOnly(p.paymentDate)}</p>
+                        <div key={p.id} className="flex items-start justify-between gap-2 rounded-lg border border-border/50 bg-muted/30 px-3 py-2">
+                          <div
+                            className="min-w-0 space-y-0.5"
+                            title={`Date paid (entered by client): ${formatDateOnly(p.paymentDate)}${p.verifiedAt ? ` · ${String(p.matchingStatus) === "rejected" ? "Rejected" : "Verified"}: ${formatSubmittedAt(p.verifiedAt)}` : ""}`}
+                          >
+                            {p.referenceNumber ? (
+                              <>
+                                <p className="text-[11px] text-muted-foreground">GCash reference no.</p>
+                                <p className="font-mono font-semibold text-foreground whitespace-nowrap">{formatGcashRef(p.referenceNumber)}</p>
+                              </>
+                            ) : (
+                              <p className="font-semibold text-foreground">Onsite payment (cash)</p>
+                            )}
                             <p className="text-muted-foreground"><span className="font-medium text-foreground/80">{p.referenceNumber ? "Submitted:" : "Recorded:"}</span> {formatSubmittedAt(p.createdAt)}</p>
                           </div>
                           <div className="text-right shrink-0">
                             <p className="font-semibold">{formatPrice(p.amount)}</p>
-                            <p className="text-[10px] uppercase text-muted-foreground">{String(p.matchingStatus).replace(/_/g, " ")}</p>
+                            <p
+                              className={cn(
+                                "text-[10px] font-semibold uppercase",
+                                String(p.matchingStatus) === "rejected"
+                                  ? "text-destructive"
+                                  : p.verifiedAt
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-muted-foreground"
+                              )}
+                            >
+                              {String(p.matchingStatus) === "rejected"
+                                ? "Rejected"
+                                : p.verifiedAt
+                                ? "Verified"
+                                : String(p.matchingStatus).replace(/_/g, " ")}
+                            </p>
                           </div>
                         </div>
                       ))}

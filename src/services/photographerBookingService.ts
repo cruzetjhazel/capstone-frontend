@@ -213,6 +213,9 @@ export interface StudioBookingRecord {
   endTime: string | null;
   locationType: string;
   eventAddress: string | null;
+  barangayName: string | null;
+  cityMunicipalityName: string | null;
+  provinceName: string | null;
   /** Venue + barangay + city + province, as the client entered it. */
   eventLocation: string;
   guestCount: number | null;
@@ -290,6 +293,9 @@ function toStudioBooking(raw: RawStudioBooking): StudioBookingRecord {
     endTime: raw.end_time,
     locationType: raw.location_type,
     eventAddress: raw.event_address,
+    barangayName: raw.barangay?.name ?? null,
+    cityMunicipalityName: raw.city_municipality?.name ?? null,
+    provinceName: raw.province?.name ?? null,
     eventLocation: [raw.event_address, raw.barangay?.name, raw.city_municipality?.name, raw.province?.name]
       .filter((v): v is string => typeof v === "string" && v.trim() !== "")
       .map((v) => v.trim())
