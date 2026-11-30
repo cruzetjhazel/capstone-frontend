@@ -640,7 +640,7 @@ export default function StudioBookings() {
                 {b.status === "waitlisted" && !holder && b.paymentStatus !== "pending_verification" && (
                   <div className="flex items-center gap-2 p-2.5 mt-3 rounded-lg bg-amber-500/10 border border-amber-500/20">
                     <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <p className="text-xs text-amber-900 dark:text-amber-400">Waitlisted — another request already holds this schedule. If it is declined or cancelled, the oldest waitlisted client is offered the time and must accept it before you decide.</p>
+                    <p className="text-xs text-amber-900 dark:text-amber-400">Waitlisted — another paid booking holds this schedule. If that booking is cancelled, the slot is offered automatically to the oldest waitlisted client.</p>
                   </div>
                 )}
 
