@@ -1,7 +1,7 @@
 import { Camera, Eye, EyeOff, User, Aperture, ArrowLeft, ArrowRight, MapPin, Globe, Upload, Plus, X, Clock, CheckCircle2, ShieldCheck, Mail, Phone, FileText, Info, AlertCircle, Image as ImageIcon, Users, ChevronDown } from "lucide-react";
 import Logo from "@/components/Logo";
 import toast from "react-hot-toast";
-import { useState, useEffect, useRef, useId } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useId } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,6 +52,7 @@ const TYPE_LABELS: Record<string, string> = { "image/jpeg": "JPG", "image/png": 
 const typeListLabel = (accept: string) =>
   accept.split(",").map((t) => TYPE_LABELS[t.trim()] ?? t.trim()).join(", ");
 const CLIENT_DRAFT_KEY = "bulan_client_registration_draft";
+const REG_STATE_KEY = "bulan_registration_state";
 
 type ClientDraft = {
   savedAt: string;
@@ -694,6 +695,7 @@ export default function Register() {
       searchParams.get("retry") === "true";
     if (wantsResume) return;
     if (getAuthToken()) return; // logged in: a client draft doesn't apply
+    try { if (sessionStorage.getItem(REG_STATE_KEY)) return; } catch { /* ignore */ }
     try {
       const raw = localStorage.getItem(CLIENT_DRAFT_KEY);
       if (raw) setDraftPrompt(JSON.parse(raw));
@@ -736,6 +738,94 @@ export default function Register() {
     }
     setPendingGeo(null);
   }, [pendingGeo, provinces, citiesMunicipalities, barangays, provinceId, cityMunicipalityId, barangayId]);
+
+  // --- Keep the form across a page refresh (sessionStorage: cleared when the tab closes) ---
+  const [hydrated, setHydrated] = useState(false);
+
+  // Layout effect so the saved step is applied before the first paint (no flash of step 1).
+  useLayoutEffect(() => {
+    const wantsResume = ["continue", "edit", "retry"].some((k) => searchParams.get(k) === "true");
+    if (!wantsResume && !getAuthToken()) {
+      try {
+        const rawSnap = sessionStorage.getItem(REG_STATE_KEY);
+        if (rawSnap) {
+          const s = JSON.parse(rawSnap);
+          setPhotographerSelected(!!s.photographerSelected);
+          setIsFreelancer(!!s.isFreelancer);
+          setIsStudioOwner(!!s.isStudioOwner);
+          setAccountType(s.accountType ?? null);
+          setName(s.name ?? "");
+          setEmail(s.email ?? "");
+          setPhone(s.phone ?? "");
+          setTermsAccepted(!!s.termsAccepted);
+          setBirthday(s.birthday ?? "");
+          setGender(s.gender ?? "");
+          setClientAddress(s.clientAddress ?? "");
+          setRegion(s.region ?? "");
+          setManualProvince(s.manualProvince ?? "");
+          setManualCity(s.manualCity ?? "");
+          setManualBarangay(s.manualBarangay ?? "");
+          setBusinessName(s.businessName ?? "");
+          setAddress(s.address ?? "");
+          setYearsExp(s.yearsExp ?? "");
+          setYearsOperating(s.yearsOperating ?? "");
+          setFreelanceYears(s.freelanceYears ?? "");
+          setTeamSize(s.teamSize ?? "");
+          setServices(s.services ?? []);
+          setOtherService(s.otherService ?? "");
+          setAreaCoverage(s.areaCoverage ?? "");
+          setShootingTypes(s.shootingTypes ?? []);
+          setBio(s.bio ?? "");
+          setPhotographyStyles(s.photographyStyles ?? []);
+          setFacebook(s.facebook ?? "");
+          setInstagram(s.instagram ?? "");
+          setWebsite(s.website ?? "");
+          // Province -> city -> barangay are restored one level at a time (same as the client draft).
+          if (s.provinceId) {
+            setPendingGeo({
+              provinceId: s.provinceId ?? null,
+              cityId: s.cityMunicipalityId ?? null,
+              barangayId: s.barangayId ?? null,
+            });
+            setTimeout(() => setPendingGeo(null), 5000);
+          }
+          setStep(s.step ?? 1);
+          if ((s.step ?? 1) >= 2) {
+            toast("Your progress was restored. For security, your password and selected files are not saved.", { id: "reg-restored" });
+          }
+        }
+      } catch {
+        try { sessionStorage.removeItem(REG_STATE_KEY); } catch { /* ignore */ }
+      }
+    }
+    setHydrated(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || isResuming) return;
+    // Finished: nothing left to restore.
+    if (submitted || clientCreated) {
+      try { sessionStorage.removeItem(REG_STATE_KEY); } catch { /* ignore */ }
+      return;
+    }
+    if (!accountType) return;
+    try {
+      sessionStorage.setItem(REG_STATE_KEY, JSON.stringify({
+        step, accountType, photographerSelected, isFreelancer, isStudioOwner,
+        name, email, phone, termsAccepted, birthday, gender, clientAddress, region,
+        provinceId, cityMunicipalityId, barangayId, manualProvince, manualCity, manualBarangay,
+        businessName, address, yearsExp, yearsOperating, freelanceYears, teamSize,
+        services, otherService, areaCoverage, shootingTypes,
+        bio, photographyStyles, facebook, instagram, website,
+      }));
+    } catch { /* storage unavailable */ }
+  }, [hydrated, isResuming, submitted, clientCreated, step, accountType, photographerSelected, isFreelancer, isStudioOwner,
+      name, email, phone, termsAccepted, birthday, gender, clientAddress, region,
+      provinceId, cityMunicipalityId, barangayId, manualProvince, manualCity, manualBarangay,
+      businessName, address, yearsExp, yearsOperating, freelanceYears, teamSize,
+      services, otherService, areaCoverage, shootingTypes,
+      bio, photographyStyles, facebook, instagram, website]);
 
   // --- Photographers: default to Sorsogon > Bulan ---
   const isProAccount = accountType === "freelancer" || accountType === "studio";
@@ -1063,6 +1153,24 @@ export default function Register() {
 
   const canStep7Profile = bio.trim().length >= 20 && photographyStyles.length > 0 && photographyStyles.length <= MAX_STYLES && !!(facebook.trim() || instagram.trim() || website.trim());
 
+  // After a refresh the password and chosen files are gone (never saved). Send the user back to the step that needs them.
+  const redirectIfEarlierStepIncomplete = (): boolean => {
+    if (!isNewRegistration) return false;
+    let target = 0;
+    if (!password || password !== confirmPassword) target = 2;
+    else if (!govId || !selfieId || !additionalProofValid) target = 5;
+    else if (!portfolioFilesWithinLimits) target = 6;
+    if (!target) return false;
+    toast.error(
+      target === 2 ? "Please re-enter your password to continue."
+        : target === 5 ? "Please re-select your verification documents."
+        : "Please re-add your portfolio images.",
+      { id: "form-error" }
+    );
+    handleStepChange(target);
+    return true;
+  };
+
   /* ---------- Field errors (red message + red border, same rules as the gates above) ---------- */
   type FieldErr = { msg: React.ReactNode; gated?: boolean };
   const raw: Record<string, FieldErr> = {};
@@ -1293,6 +1401,11 @@ export default function Register() {
     e.preventDefault();
     if (isLoading) return;
     if (!canClientStep3) { revealErrors(); return; }
+    if (!password || password !== confirmPassword) {
+      toast.error("Please re-enter your password to continue.", { id: "form-error" });
+      handleStepChange(2);
+      return;
+    }
 
     setIsLoading(true);
     setApiError(null);
@@ -1489,7 +1602,7 @@ export default function Register() {
             </div>
             <div className="flex gap-3 pt-2">
               <Button variant="outline" className="flex-1" onClick={() => setShowExitConfirm(false)}>Stay</Button>
-              <Button className="flex-1" onClick={() => navigate("/")}>Leave</Button>
+              <Button className="flex-1" onClick={() => { try { sessionStorage.removeItem(REG_STATE_KEY); } catch { /* ignore */ } navigate("/"); }}>Leave</Button>
             </div>
           </div>
         </div>
@@ -2413,7 +2526,7 @@ export default function Register() {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-                <form className="lg:col-span-6 space-y-5" onSubmit={(e) => { e.preventDefault(); if (isLoading) return; if (!canStep7Profile) { revealErrors(); return; } if (isNewRegistration && !emailProof) { setVerifyNeededMsg(true); toast.error("Verify your email first. Send the code, then enter it below.", { id: "form-error" }); document.getElementById("email-verify-card")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; } setShowSubmitConfirm(true); }}>
+                <form className="lg:col-span-6 space-y-5" onSubmit={(e) => { e.preventDefault(); if (isLoading) return; if (!canStep7Profile) { revealErrors(); return; } if (redirectIfEarlierStepIncomplete()) return; if (isNewRegistration && !emailProof) { setVerifyNeededMsg(true); toast.error("Verify your email first. Send the code, then enter it below.", { id: "form-error" }); document.getElementById("email-verify-card")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; } setShowSubmitConfirm(true); }}>
                   
                   <Field label="Brand bio/description" required error={errs.bio} hint="Tell clients who you are. Min 20 characters">
                     <Textarea 
