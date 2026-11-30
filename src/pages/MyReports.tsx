@@ -12,6 +12,7 @@ import toast from "react-hot-toast";
 import { useRole } from "@/contexts/RoleContext";
 import { reportService, getApiErrorMessage, type Report } from "@/services/reportService";
 import { ReportingNav, getReportRoute } from "@/components/reporting/ReportingNav";
+import { ReportAttachments } from "@/components/reporting/ReportAttachments";
 import { 
   ClipboardList, Plus, Search, AlertCircle, 
   CheckCircle2, Clock, MessageSquare, FileText, ChevronRight, Loader2
@@ -306,6 +307,12 @@ export default function MyReports() {
                       <p className="text-[11px] text-muted-foreground font-semibold">Requested Outcome</p>
                       <p className="text-xs text-foreground mt-0.5">{selectedReport.expectedOutcome}</p>
                     </div>
+                    {selectedReport.attachments.length > 0 && (
+                      <div className="col-span-2 border-t border-border/40 pt-2">
+                        <p className="text-[11px] text-muted-foreground font-semibold mb-2">Attachments</p>
+                        <ReportAttachments attachments={selectedReport.attachments} />
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

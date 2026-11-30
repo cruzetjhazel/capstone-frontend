@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import toast from "react-hot-toast";
 import api, { getApiErrorMessage } from "@/lib/api";
 import { AdminStatCard } from "@/components/AdminStatCard";
+import { ReportAttachments, type ReportAttachmentItem } from "@/components/reporting/ReportAttachments";
 
 // --- Types aligned with the real backend (Report / ReportNote models) ---
 type ReportStatus = "submitted" | "under_review" | "upheld" | "dismissed" | "closed";
@@ -36,7 +37,7 @@ interface AdminReport {
   details: string;
   expectedOutcome: string; // already human-labeled by the backend
   status: ReportStatus;
-  attachments: string[];
+  attachments: ReportAttachmentItem[];
   adminNotes: AdminReportNote[];
   reportedUserName: string | null;
   response: string | null;
@@ -657,13 +658,8 @@ export default function AdminReports() {
                       No files attached by the user.
                     </div>
                   ) : (
-                    <div className="bg-muted/20 rounded-xl p-4 border border-border/50 space-y-2">
-                      {selectedReport.attachments.map((path, idx) => (
-                        <div key={idx} className="flex items-center gap-2 text-sm bg-background border border-border/50 rounded-lg px-3 py-2">
-                          <Paperclip className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                          <span className="truncate">{path.split("/").pop()}</span>
-                        </div>
-                      ))}
+                    <div className="bg-muted/20 rounded-xl p-4 border border-border/50">
+                      <ReportAttachments attachments={selectedReport.attachments} />
                     </div>
                   )}
                 </div>
