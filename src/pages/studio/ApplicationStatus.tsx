@@ -22,12 +22,16 @@ export default function ApplicationStatus() {
   }
 
   return (
-    <div className="min-h-screen flex bg-white relative text-foreground">
-      <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
-        <div className="w-full max-w-sm animate-fade-up">
-          <div className="mb-10">
-            <Logo />
-          </div>
+    <div className="relative isolate overflow-hidden min-h-screen bg-background bg-[linear-gradient(180deg,#FBF8F3_0%,#F6F0E7_100%)] dark:bg-none flex items-center justify-center px-4 sm:px-6 py-8 text-foreground">
+      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 dark:opacity-20">
+        <div className="absolute -top-40 -left-40 h-[520px] w-[520px] rounded-full bg-[radial-gradient(circle_at_center,rgba(214,190,160,0.35),transparent_70%)]" />
+        <div className="absolute -bottom-48 -right-40 h-[600px] w-[600px] rounded-full bg-[radial-gradient(circle_at_center,rgba(160,120,90,0.18),transparent_70%)]" />
+      </div>
+      <div className="w-full max-w-md animate-fade-up">
+        <div className="mb-5 flex justify-center">
+          <Logo />
+        </div>
+        <div className="bg-card rounded-2xl shadow-sm border border-border p-6 sm:p-8 text-center">
           <ApplicationStatusCard
             status={application.status as ApplicationStatusValue}
             name={user.name}

@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
-import { Clock, CheckCircle2, FileEdit, AlertTriangle, ShieldAlert, ArrowRight, RefreshCw } from "lucide-react";
+import { Clock, CheckCircle2, FileEdit, AlertTriangle, ShieldAlert, ArrowRight, RefreshCw, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export type ApplicationStatusValue = "pending_review" | "revision_requested" | "rejected";
 
@@ -22,7 +23,7 @@ export function ApplicationStatusCard({
   if (status === "pending_review") {
     return (
       <div className="space-y-6">
-        <div className="w-14 h-14 rounded-full bg-amber-500/10 flex items-center justify-center">
+        <div className="w-14 h-14 mx-auto rounded-full bg-amber-500/10 flex items-center justify-center">
           <Clock className="w-7 h-7 text-amber-600 dark:text-amber-400 animate-pulse" />
         </div>
         <div>
@@ -32,6 +33,38 @@ export function ApplicationStatusCard({
             <strong className="text-foreground">{businessName}</strong> is currently being verified.
           </p>
         </div>
+        <ol className="grid grid-cols-3">
+          {["Submitted", "Under review", "Decision"].map((label, i) => {
+            const current = 1;
+            const state = i < current ? "done" : i === current ? "current" : "upcoming";
+            return (
+              <li key={label} className="relative flex flex-col items-center px-1">
+                {i < 2 && (
+                  <span aria-hidden className={cn("absolute top-3.5 left-1/2 w-full h-0.5", i < current ? "bg-primary" : "bg-border")} />
+                )}
+                <span
+                  className={cn(
+                    "relative z-10 w-7 h-7 rounded-full flex items-center justify-center border-2 bg-card",
+                    state === "done" && "bg-primary border-primary text-primary-foreground",
+                    state === "current" && "border-primary ring-4 ring-primary/15",
+                    state === "upcoming" && "border-dashed border-border text-muted-foreground"
+                  )}
+                >
+                  {state === "done" ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : state === "current" ? (
+                    <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
+                  ) : (
+                    <span className="text-[10px] font-semibold">{i + 1}</span>
+                  )}
+                </span>
+                <span className={cn("mt-2 text-xs leading-tight", state === "upcoming" ? "text-muted-foreground" : "font-semibold text-foreground")}>
+                  {label}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
         <div className="p-4 border border-border bg-muted/30 rounded-xl space-y-2.5 text-xs">
           <div className="flex justify-between items-center border-b border-border/60 pb-2">
             <span className="text-muted-foreground">Application Status</span>
@@ -46,7 +79,7 @@ export function ApplicationStatusCard({
             </span>
           </div>
         </div>
-        <div className="p-3 bg-primary/5 rounded-xl border border-primary/10 text-[11px] text-muted-foreground leading-relaxed flex gap-2">
+        <div className="p-3 text-left bg-primary/5 rounded-xl border border-primary/10 text-[11px] text-muted-foreground leading-relaxed flex gap-2">
           <CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" />
           <span>
             Administrators are reviewing your government ID and credentials. You will receive an email
@@ -56,7 +89,7 @@ export function ApplicationStatusCard({
         <div className="space-y-2.5 pt-2">
           {onSwitchAccount && (
             <Button variant="outline" className="w-full text-xs gap-2" onClick={onSwitchAccount}>
-              <RefreshCw className="w-3.5 h-3.5" /> Sign in as a different user
+              <RefreshCw className="w-3.5 h-3.5" /> Log out
             </Button>
           )}
           <Button asChild className="w-full">
@@ -70,7 +103,7 @@ export function ApplicationStatusCard({
   if (status === "revision_requested") {
     return (
       <div className="space-y-6">
-        <div className="w-14 h-14 rounded-full bg-blue-500/10 flex items-center justify-center">
+        <div className="w-14 h-14 mx-auto rounded-full bg-blue-500/10 flex items-center justify-center">
           <FileEdit className="w-7 h-7 text-blue-600 dark:text-blue-400" />
         </div>
         <div>
@@ -81,7 +114,7 @@ export function ApplicationStatusCard({
             before approval.
           </p>
         </div>
-        <div className="p-4 border border-blue-200 bg-blue-50/50 dark:bg-blue-950/20 rounded-xl space-y-2 text-xs">
+        <div className="p-4 text-left border border-blue-200 bg-blue-50/50 dark:bg-blue-950/20 rounded-xl space-y-2 text-xs">
           <h4 className="font-semibold text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
             <AlertTriangle className="w-3.5 h-3.5 text-blue-600" /> Action Required:
           </h4>
@@ -108,7 +141,7 @@ export function ApplicationStatusCard({
   // status === "rejected"
   return (
     <div className="space-y-6">
-      <div className="w-14 h-14 rounded-full bg-destructive/10 flex items-center justify-center">
+      <div className="w-14 h-14 mx-auto rounded-full bg-destructive/10 flex items-center justify-center">
         <ShieldAlert className="w-7 h-7 text-destructive" />
       </div>
       <div>
@@ -118,7 +151,7 @@ export function ApplicationStatusCard({
           but unfortunately, it was rejected.
         </p>
       </div>
-      <div className="p-4 border border-destructive/20 bg-destructive/5 rounded-xl space-y-2 text-xs">
+      <div className="p-4 text-left border border-destructive/20 bg-destructive/5 rounded-xl space-y-2 text-xs">
         <h4 className="font-semibold text-destructive flex items-center gap-1.5">
           <AlertTriangle className="w-3.5 h-3.5" /> Feedback from Admin:
         </h4>
