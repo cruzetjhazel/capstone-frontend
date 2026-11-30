@@ -22,6 +22,7 @@ export interface Report {
   rawId: number; // numeric id, used for API calls
   isReporter: boolean; // false when the report is about the current user
   response: string | null;
+  responseAttachments: ReportAttachment[];
   hasResponse: boolean;
   respondedAt: string | null;
   responseDeadline: string | null;
@@ -43,6 +44,7 @@ type RawReport = {
   reference_code: string;
   is_reporter: boolean;
   response: string | null;
+  response_attachments: ReportAttachment[] | null;
   has_response: boolean;
   responded_at: string | null;
   response_deadline: string | null;
@@ -79,6 +81,7 @@ function toReport(raw: RawReport): Report {
     rawId: raw.id,
     isReporter: raw.is_reporter,
     response: raw.response ?? null,
+    responseAttachments: raw.response_attachments ?? [],
     hasResponse: !!raw.has_response,
     respondedAt: raw.responded_at ? formatDate(raw.responded_at) : null,
     responseDeadline: raw.response_deadline ?? null,
@@ -116,8 +119,13 @@ export const reportService = {
     return (res.data.data as RawReport[]).map(toReport);
   },
 
-  respond: async (role: string, reportId: number, response: string): Promise<Report> => {
-    const res = await api.post(`${basePath(role)}/${reportId}/response`, { response });
+  respond: async (role: string, reportId: number, response: string, evidence: File[] = []): Promise<Report> => {
+    const formData = new FormData();
+    formData.append("response", response);
+    evidence.forEach((file) => formData.append("evidence[]", file));
+    const res = await api.post(`${basePath(role)}/${reportId}/response`, formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
     return toReport(res.data.data as RawReport);
   },
 

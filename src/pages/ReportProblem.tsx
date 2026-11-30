@@ -765,7 +765,7 @@ export default function ReportProblem() {
                   </div>
                 </div>
                 <p className="text-[11px] text-muted-foreground leading-snug">
-                  Screenshots, receipts or other proof. PNG, JPG, JPEG or PDF, up to 3 files, 2 MB each.
+                  Screenshots, receipts or other proof. PNG, JPG, JPEG or PDF, up to 3 files, 2 MB each. Attachments are visible to administrators and to the person you are reporting. Don't upload IDs or private information.
                 </p>
                 {files.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">

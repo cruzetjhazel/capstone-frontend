@@ -15,7 +15,7 @@ import { ReportingNav, getReportRoute } from "@/components/reporting/ReportingNa
 import { ReportAttachments } from "@/components/reporting/ReportAttachments";
 import { 
   ClipboardList, Plus, Search, AlertCircle, 
-  CheckCircle2, Clock, MessageSquare, FileText, ChevronRight, Loader2
+  CheckCircle2, Clock, MessageSquare, FileText, ChevronRight, Loader2, UploadCloud, X
 } from "lucide-react";
 
 const STATUS_CONFIG = {
@@ -57,11 +57,36 @@ export default function MyReports() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [responseText, setResponseText] = useState("");
   const [isSendingResponse, setIsSendingResponse] = useState(false);
+  const [responseFiles, setResponseFiles] = useState<File[]>([]);
 
   // Start with an empty response box whenever a different report is opened.
   useEffect(() => {
     setResponseText("");
+    setResponseFiles([]);
   }, [selectedReport?.rawId]);
+
+  const handleResponseFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    const next = [...responseFiles];
+    for (const file of picked) {
+      const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+      if (!["png", "jpg", "jpeg", "pdf"].includes(ext)) {
+        toast.error(`${file.name} isn't supported. Please attach a PNG, JPG, JPEG or PDF file.`);
+        continue;
+      }
+      if (file.size > 2 * 1024 * 1024) {
+        toast.error(`${file.name} is larger than 2 MB. Please choose a smaller file.`);
+        continue;
+      }
+      if (next.length >= 3) {
+        toast.error("You can attach up to 3 files.");
+        break;
+      }
+      next.push(file);
+    }
+    setResponseFiles(next);
+  };
 
   const sendResponse = async () => {
     if (!selectedReport) return;
@@ -71,10 +96,11 @@ export default function MyReports() {
     }
     setIsSendingResponse(true);
     try {
-      const updated = await reportService.respond(role, selectedReport.rawId, responseText.trim());
+      const updated = await reportService.respond(role, selectedReport.rawId, responseText.trim(), responseFiles);
       setReports((prev) => prev.map((r) => (r.rawId === updated.rawId ? updated : r)));
       setSelectedReport(updated);
       setResponseText("");
+      setResponseFiles([]);
       toast.success("Your response was sent.");
     } catch (err) {
       toast.error(getApiErrorMessage(err, "Couldn't send your response."));
@@ -327,6 +353,11 @@ export default function MyReports() {
                     <div className="bg-muted/30 rounded-2xl p-4 border border-border/50 space-y-1">
                       <p className="text-[11px] text-muted-foreground font-mono">{selectedReport.respondedAt}</p>
                       <p className="text-xs leading-relaxed text-foreground">{selectedReport.response}</p>
+                      {selectedReport.responseAttachments.length > 0 && (
+                        <div className="pt-2">
+                          <ReportAttachments attachments={selectedReport.responseAttachments} />
+                        </div>
+                      )}
                     </div>
                   ) : selectedReport.canRespond ? (
                     <div className="space-y-2">
@@ -343,6 +374,38 @@ export default function MyReports() {
                         placeholder="Tell your side of what happened (at least 10 characters)"
                         className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                       />
+                                            <div className="space-y-1.5">
+                        <div className="relative">
+                          <input
+                            type="file"
+                            multiple
+                            accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"
+                            onChange={handleResponseFiles}
+                            disabled={responseFiles.length >= 3}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed z-10"
+                          />
+                          <div className="flex items-center justify-center gap-2 h-9 w-full rounded-xl border border-dashed border-input bg-muted/30 text-xs text-muted-foreground">
+                            <UploadCloud className="w-4 h-4" />
+                            {responseFiles.length >= 3 ? "Maximum files attached" : "Attach screenshots or documents (optional)"}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground leading-snug">
+                          PNG, JPG, JPEG or PDF, up to 3 files, 2 MB each. Attachments are visible to administrators. Don't upload IDs or private information.
+                        </p>
+                        {responseFiles.map((file, index) => (
+                          <div key={index} className="flex items-center justify-between gap-2 bg-muted/40 border border-border/50 rounded-xl px-3 py-1.5">
+                            <span className="text-xs truncate">{file.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => setResponseFiles((prev) => prev.filter((_, i) => i !== index))}
+                              aria-label={`Remove ${file.name}`}
+                              className="p-1 shrink-0 text-muted-foreground hover:text-destructive"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                       <div className="flex justify-end">
                         <Button size="sm" onClick={sendResponse} disabled={isSendingResponse} className="gap-2 rounded-xl">
                           {isSendingResponse && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Send response

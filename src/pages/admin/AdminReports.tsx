@@ -41,6 +41,7 @@ interface AdminReport {
   adminNotes: AdminReportNote[];
   reportedUserName: string | null;
   response: string | null;
+  responseAttachments: ReportAttachmentItem[];
   responseDeadline: string | null;
   canDecide: boolean;
   relatedReports: { id: string; rawId: number; reporterName: string; reason: string; status: ReportStatus; response: string | null }[];
@@ -64,6 +65,7 @@ function fromApi(raw: any): AdminReport {
     attachments: raw.attachments ?? [],
     reportedUserName: raw.reportedUserName ?? null,
     response: raw.response ?? null,
+    responseAttachments: raw.responseAttachments ?? [],
     responseDeadline: raw.responseDeadline ?? null,
     canDecide: raw.canDecide ?? true,
     relatedReports: raw.relatedReports ?? [],
@@ -595,7 +597,12 @@ export default function AdminReports() {
                     </h4>
                     <div className="bg-background rounded-xl p-5 border border-border/60 shadow-sm text-sm">
                       {selectedReport.response ? (
-                        <p className="leading-relaxed">{selectedReport.response}</p>
+                        <div className="space-y-3">
+                          <p className="leading-relaxed">{selectedReport.response}</p>
+                          {selectedReport.responseAttachments.length > 0 && (
+                            <ReportAttachments attachments={selectedReport.responseAttachments} />
+                          )}
+                        </div>
                       ) : selectedReport.responseDeadline && new Date(selectedReport.responseDeadline) > new Date() ? (
                         <p className="text-muted-foreground">
                           No response yet. They can respond until {new Date(selectedReport.responseDeadline).toLocaleString()}.
