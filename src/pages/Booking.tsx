@@ -142,7 +142,7 @@ const fromYmd = (s: string) => { const [y, m, d] = s.split("-").map(Number); ret
 const fmt12 = (t: string) => { const [hh, mm] = t.split(":").map(Number); return `${hh % 12 || 12}:${String(mm).padStart(2, "0")} ${hh >= 12 ? "PM" : "AM"}`; };
 const toMinutes = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 // Keep in sync with MIN_NOTICE_HOURS in the backend (config/platform.php). The server enforces it.
-const MIN_NOTICE_HOURS = 5;
+const MIN_NOTICE_HOURS = 6;
 
 function SessionDateField({ photographerId, packageId, customDurationMinutes, sessionDurationMinutes, value, onPick, isDateTaken }: {
   photographerId?: string; packageId?: number; customDurationMinutes?: number; sessionDurationMinutes?: number;
@@ -830,7 +830,7 @@ const { data: myBookings } = useBookings(user?.email, role === "client");
   }, [dateStr, startTimesByPeriod, startTime, availableStartTimes]);
 
   // Clear a picked start time that is no longer offered on the Date & Time step
-  // (e.g. the 5-hour notice window moved past it while the page stayed open).
+  // (e.g. the 6-hour notice window moved past it while the page stayed open).
   useEffect(() => {
     if (step !== 0 || !startTime || !startTimesLoaded) return;
     if (!availableStartTimes.some((t) => t.slice(0, 5) === startTime)) {

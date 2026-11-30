@@ -63,7 +63,7 @@ export default function ClientActivityLog() {
     <DashboardLayout>
       <div className="max-w-4xl mx-auto space-y-4 animate-fade-up">
         <div>
-          <h1 className="text-2xl font-heading font-bold">My Activity</h1>
+          <h1 className="text-2xl font-heading font-bold">Activity Logs</h1>
           <p className="text-sm text-muted-foreground mt-1">A record of your own actions on the platform.</p>
         </div>
 

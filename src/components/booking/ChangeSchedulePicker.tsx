@@ -11,7 +11,7 @@ import { useRescheduleSlots } from "@/hooks/useBookings";
 //    the 5-hour notice window, and anything that doesn't fit the booked coverage length.
 
 // Keep in sync with MIN_NOTICE_HOURS in the backend (config/platform.php).
-const MIN_NOTICE_HOURS = 5;
+const MIN_NOTICE_HOURS = 6;
 
 const toYmd = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

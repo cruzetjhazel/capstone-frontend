@@ -165,7 +165,7 @@ export default function AdminSystemLogs() {
       <div className="max-w-7xl mx-auto space-y-6 animate-fade-up">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-<h1 className="text-2xl font-heading font-bold">System Activity Logs</h1>
+<h1 className="text-2xl font-heading font-bold">Activity Logs</h1>
             <p className="text-sm text-muted-foreground mt-1">
               Every recorded action on the platform, from all users and the system.
             </p>

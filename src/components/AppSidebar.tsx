@@ -114,7 +114,7 @@ const adminNav: NavCategory[] = [
     items: [
       { label: "All Bookings", icon: CalendarDays, to: "/admin/bookings" },
       { label: "All Payments", icon: CreditCard, to: "/admin/payments" },
-      { label: "System Logs", icon: ShieldAlert, to: "/admin/logs" },
+      { label: "Activity Logs", icon: ShieldAlert, to: "/admin/logs" },
     ]
   },
   {

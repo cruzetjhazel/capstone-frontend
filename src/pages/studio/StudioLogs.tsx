@@ -121,7 +121,7 @@ export default function ActivityLogs() {
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-heading font-bold">System Activity</h1>
+            <h1 className="text-2xl font-heading font-bold">Activity Logs</h1>
             <p className="text-sm text-muted-foreground mt-1">
               View and monitor all your photographer account activity.
             </p>

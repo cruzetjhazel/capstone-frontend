@@ -24,12 +24,12 @@ const SECTIONS: { title: string; note: string; icon: LucideIcon; rules: Rule[] }
     note: "From the booking request to the payment.",
     icon: CalendarDays,
     rules: [
-      { label: "Minimum notice for a booking", value: "At least 5 hours before the event starts" },
+      { label: "Minimum notice for a booking", value: "At least 6 hours before the event starts" },
       { label: "Photographer response time", value: "24 hours, ending no later than 3 hours before the event" },
       { label: "Payment time after acceptance", value: "24 hours if the event is more than 24 hours away. 3 hours if it is within 24 hours or another client is waitlisted. Never after the event starts" },
       { label: "Payment", value: "Half (exactly 50%) or full through GCash with a 13-digit reference number. The balance of a half payment is paid onsite on the event day" },
       { label: "Rejected payment", value: "At least 1 more hour to pay again. After 3 rejected submissions the booking expires" },
-      { label: "Waitlist slot offer", value: "The client has 3 hours to accept" },
+      { label: "Waitlist slot offer", value: "The client has 12 hours to accept" },
       { label: "Change request for a Confirmed booking", value: "Until the event starts, one open request at a time. The photographer has 24 hours to respond. The price never changes" },
     ],
   },
@@ -38,7 +38,7 @@ const SECTIONS: { title: string; note: string; icon: LucideIcon; rules: Rule[] }
     note: "Delivery, completion and rating.",
     icon: Clock,
     rules: [
-      { label: "Event Day status", value: "Set automatically at 12:00 AM on the event date" },
+      { label: "Event Day status", value: "Set automatically when the first session starts (Philippine time)" },
       { label: "Delivery receipt", value: "48 hours after Delivered. No action counts as received" },
       { label: "Photo review", value: "Another 48 hours, then the booking is Completed automatically" },
       { label: "Report during these windows", value: "Stops the window until the problem is solved" },
