@@ -10,6 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { getApiErrorMessage } from "@/lib/api";
 import { usePhotographerClients } from "@/hooks/usePhotographerClients";
 import { useCreateManualBooking } from "@/hooks/usePhotographerBookings";
+import { useManualBookingSlots } from "@/hooks/useManualBookingSlots";
 import { WALK_IN_SOURCES, type WalkInSource } from "@/services/photographerClientService";
 
 export interface NewClientDraft {
@@ -42,6 +43,14 @@ const LOCATION_TYPES = [
 const EMPTY_CLIENT: NewClientDraft = { name: "", phone: "", email: "", location: "", source: "walk_in" };
 
 const todayLocal = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD in the user's timezone
+
+// "14:30" -> "2:30 PM"
+function formatTime12h(t: string): string {
+  const [h, m] = t.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+}
+
+const OPEN_ENDED = "open"; // Select items can't have an empty value, so "no end time" uses this
 
 interface Props {
   open: boolean;
@@ -76,8 +85,13 @@ export default function ManualBookingDialog({ open, onClose, initialClient = nul
   const [notes, setNotes] = useState("");
   const [totalPrice, setTotalPrice] = useState("");
   const [amountPaid, setAmountPaid] = useState("");
-  const [markCompleted, setMarkCompleted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Open times come from the server: the photographer's hours and slot interval, minus blocked
+  // times and existing bookings. This is the same rule the public booking calendar uses.
+  const { data: slots, isFetching: loadingSlots } = useManualBookingSlots(eventDate, startTime);
+  const startOptions = slots?.date === eventDate ? slots.start_times : [];
+  const endOptions = slots?.date === eventDate && startTime ? slots.end_times : [];
 
   // Start fresh (or prefilled) every time the dialog opens.
   useEffect(() => {
@@ -97,14 +111,12 @@ export default function ManualBookingDialog({ open, onClose, initialClient = nul
     setNotes("");
     setTotalPrice("");
     setAmountPaid("");
-    setMarkCompleted(false);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   if (!open) return null;
 
-  const canComplete = eventDate !== "" && eventDate <= todayLocal();
   const total = Number(totalPrice) || 0;
   const paid = Number(amountPaid) || 0;
 
@@ -117,8 +129,10 @@ export default function ManualBookingDialog({ open, onClose, initialClient = nul
     }
     if (eventType === "other" && !customEventType.trim()) return "Describe the type of event.";
     if (!eventDate) return "Choose the event date.";
+    if (eventDate < todayLocal()) return "Manual bookings can only be recorded for today or a future date.";
     if (!startTime) return "Choose the start time.";
-    if (endTime && endTime <= startTime) return "The end time must be after the start time.";
+    if (!startOptions.includes(startTime)) return "That start time is no longer open. Choose another.";
+    if (endTime && !endOptions.includes(endTime)) return "Choose an end time from the list.";
     if (totalPrice === "" || Number.isNaN(Number(totalPrice)) || Number(totalPrice) < 0) return "Enter the total price.";
     if (amountPaid !== "" && (Number.isNaN(Number(amountPaid)) || Number(amountPaid) < 0)) return "Enter a valid amount paid.";
     if (paid > total) return "The amount paid cannot be more than the total price.";
@@ -159,7 +173,7 @@ export default function ManualBookingDialog({ open, onClose, initialClient = nul
         notes: notes.trim() || null,
         totalPrice: total,
         amountPaid: paid,
-        markCompleted: canComplete && markCompleted,
+        markCompleted: false,
       });
       toast({ title: "Manual booking recorded." });
       onClose();
@@ -334,24 +348,74 @@ export default function ManualBookingDialog({ open, onClose, initialClient = nul
                   <Label htmlFor="mb-date" className="text-xs font-semibold">
                     Event date <span className="text-destructive">*</span>
                   </Label>
-                  <Input id="mb-date" type="date" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
+                  <Input
+                    id="mb-date"
+                    type="date"
+                    min={todayLocal()}
+                    value={eventDate}
+                    onChange={(e) => {
+                      setEventDate(e.target.value);
+                      setStartTime("");
+                      setEndTime("");
+                    }}
+                  />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="mb-start" className="text-xs font-semibold">
                       Start time <span className="text-destructive">*</span>
                     </Label>
-                    <Input id="mb-start" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
+                    <Select
+                      value={startTime}
+                      onValueChange={(v) => {
+                        setStartTime(v);
+                        setEndTime("");
+                      }}
+                      disabled={!eventDate || startOptions.length === 0}
+                    >
+                      <SelectTrigger id="mb-start" className="w-full">
+                        <SelectValue placeholder={!eventDate ? "Pick a date" : loadingSlots ? "Checking…" : "Select time"} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {startOptions.map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {formatTime12h(t)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="mb-end" className="text-xs font-semibold">
                       End time
                     </Label>
-                    <Input id="mb-end" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
+                    <Select
+                      value={endTime || OPEN_ENDED}
+                      onValueChange={(v) => setEndTime(v === OPEN_ENDED ? "" : v)}
+                      disabled={!startTime}
+                    >
+                      <SelectTrigger id="mb-end" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={OPEN_ENDED}>No end time</SelectItem>
+                        {endOptions.map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {formatTime12h(t)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
+                {eventDate && !loadingSlots && startOptions.length === 0 && (
+                  <p className="text-[11px] text-destructive sm:col-span-2 -mt-2">
+                    No open times on this date. It is blocked, outside your booking hours, in the past, or fully booked.
+                  </p>
+                )}
                 <p className="text-[11px] text-muted-foreground sm:col-span-2 -mt-2">
-                  Leave the end time empty if the shoot is open-ended. A booking with no end time does not reserve a time window.
+                  Only times inside your booking hours that are not blocked or already taken are listed. Choose "No end time" if the
+                  shoot is open-ended. A booking with no end time does not reserve a time window.
                 </p>
 
                 <div className="space-y-1.5">
@@ -434,23 +498,6 @@ export default function ManualBookingDialog({ open, onClose, initialClient = nul
                 <p className="text-xs text-muted-foreground">
                   Remaining balance: <strong className="text-foreground">₱{Math.max(0, total - paid).toLocaleString()}</strong>
                 </p>
-              )}
-
-              {canComplete && (
-                <label className="flex items-start gap-2 text-xs cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={markCompleted}
-                    onChange={(e) => setMarkCompleted(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-primary"
-                  />
-                  <span>
-                    <strong>This event already happened. Record it as completed.</strong>
-                    <span className="block text-muted-foreground">
-                      Leave unchecked if the shoot is today and still going on.
-                    </span>
-                  </span>
-                </label>
               )}
             </section>
 
