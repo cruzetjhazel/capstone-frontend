@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   CreditCard,
   FileText,
+  Lock,
   ShieldAlert,
   ShieldCheck,
   UserRound,
@@ -432,9 +433,136 @@ const { user, isLoading } = useRole();
             </ul>
           </TermsCard>
 
-          {/* 9 */}
+          {/* 9 - DATA PRIVACY */}
           <TermsCard
             number="09"
+            icon={<Lock className="w-5 h-5" />}
+            title="Data Privacy Act of 2012 (Republic Act No. 10173)"
+          >
+            <p>
+              SnapBulan collects and processes personal data in accordance
+              with the Data Privacy Act of 2012 (Republic Act No. 10173),
+              its Implementing Rules and Regulations, and the issuances of
+              the National Privacy Commission, following the principles of
+              transparency, legitimate purpose, and proportionality.
+            </p>
+
+            <h3 className="mt-6 font-heading font-semibold text-sm text-foreground">
+              Information we collect
+            </h3>
+            <ul className="mt-3 space-y-3">
+              <Bullet>
+                account and profile details, such as your name and contact
+                information;
+              </Bullet>
+              <Bullet>
+                verification documents of photographers and studios, such
+                as government identification and business permits;
+              </Bullet>
+              <Bullet>
+                booking details, such as services, packages, schedules,
+                and other information you provide;
+              </Bullet>
+              <Bullet>
+                payment information, such as GCash details registered by
+                photographers and studios, and payment reference numbers;
+                and
+              </Bullet>
+              <Bullet>
+                reports, attachments, reviews, and replies submitted
+                through the system.
+              </Bullet>
+            </ul>
+
+            <h3 className="mt-6 font-heading font-semibold text-sm text-foreground">
+              How we use your information
+            </h3>
+            <p className="mt-1.5">
+              We use personal data to create and manage accounts, verify
+              photographers and studios, process bookings, record and
+              verify payments, send notifications, handle reports and
+              disputes, prevent fraud and misuse, and comply with legal
+              obligations.
+            </p>
+
+            <h3 className="mt-6 font-heading font-semibold text-sm text-foreground">
+              Who can see or receive your information
+            </h3>
+            <p className="mt-1.5">
+              Information is shared only as needed: between a client and a
+              photographer or studio to arrange a booking or resolve a
+              problem, with authorized SnapBulan administrators, with
+              service providers that help run the system, and with
+              government authorities when required by law. Public profile
+              information, reviews, and replies may be visible to others.
+              SnapBulan does not sell your personal data.
+            </p>
+
+            <p className="mt-4">
+              If you receive another person's information through the
+              system, use it only for the related booking or report, keep
+              it confidential, and handle it in accordance with the law.
+            </p>
+
+            <h3 className="mt-6 font-heading font-semibold text-sm text-foreground">
+              Storage, security, and retention
+            </h3>
+            <p className="mt-1.5">
+              SnapBulan applies reasonable organizational, physical, and
+              technical measures to protect personal data against
+              unauthorized access, alteration, disclosure, loss, or
+              destruction. Personal data is kept only as long as necessary
+              for the purposes stated above or as required by law, and is
+              then securely disposed of.
+            </p>
+
+            <h3 className="mt-6 font-heading font-semibold text-sm text-foreground">
+              Your rights as a data subject
+            </h3>
+            <p className="mt-1.5">
+              Subject to the conditions and limits provided by law, you
+              have the right to:
+            </p>
+            <ul className="mt-3 space-y-3">
+              <Bullet>
+                be informed about how your personal data is processed;
+              </Bullet>
+              <Bullet>
+                object to the processing of your personal data;
+              </Bullet>
+              <Bullet>
+                access your personal data;
+              </Bullet>
+              <Bullet>
+                correct inaccurate or outdated information;
+              </Bullet>
+              <Bullet>
+                request the suspension, blocking, removal, or destruction
+                of your personal data;
+              </Bullet>
+              <Bullet>
+                obtain a copy of your data in a commonly used electronic
+                format (data portability);
+              </Bullet>
+              <Bullet>
+                be compensated for damages caused by inaccurate,
+                unlawfully obtained, or unauthorized use of your personal
+                data; and
+              </Bullet>
+              <Bullet>
+                file a complaint with the National Privacy Commission.
+              </Bullet>
+            </ul>
+
+            <p className="mt-4">
+              To ask about your personal data or to exercise any of these
+              rights, contact SnapBulan's administrators.
+            </p>
+          </TermsCard>
+
+          {/* 10 */}
+          <TermsCard
+            number="10"
             icon={<FileText className="w-5 h-5" />}
             title="Changes to these terms"
           >
@@ -461,8 +589,8 @@ const { user, isLoading } = useRole();
                 By creating an account, you acknowledge that you have read,
                 understood, and agreed to these Terms &amp; Conditions,
                 including the provisions regarding payments, user
-                transactions, scams, no-shows, refunds, and system
-                responsibility.
+                transactions, scams, no-shows, refunds, system
+                responsibility, and data privacy.
               </p>
             </div>
           </div>
