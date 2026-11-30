@@ -35,6 +35,8 @@ import {
 } from "@/hooks/usePhotographerBookings";
 import { usePayments, useVerifyPayment, useRejectPayment,  } from "@/hooks/usePayments";
 import type { StudioBookingRecord } from "@/services/photographerBookingService";
+import type { PhotographerPayment } from "@/services/paymentService";
+import { formatEventDateTime, formatDateOnly, formatSubmittedAt } from "@/lib/bookingTime";
 
 type FilterTab = "All" | "Pending" | "Confirmed" | "Waitlisted" | "In Progress" | "Completed" | "Not Completed" | "Cancelled" | "Expired";
 type SortOption = "newest" | "oldest" | "event_soonest" | "event_latest" | "price_low" | "price_high";
@@ -126,6 +128,15 @@ export default function StudioBookings() {
   }
   return map;
 }, [paymentsQuery.data]);
+  const paymentsByBooking = useMemo(() => {
+    const map = new Map<string, PhotographerPayment[]>();
+    for (const p of paymentsQuery.data ?? []) {
+      if (!p.referenceNumber) continue;
+      const key = String(p.bookingId);
+      map.set(key, [...(map.get(key) ?? []), p]);
+    }
+    return map;
+  }, [paymentsQuery.data]);
   const verifyPaymentMutation = useVerifyPayment();
   const rejectPaymentMutation = useRejectPayment();
   const [reviewingPaymentFor, setReviewingPaymentFor] = useState<StudioBookingRecord | null>(null);
@@ -536,7 +547,7 @@ export default function StudioBookings() {
                         <EmailVerifiedBadge verified={b.clientEmailVerified} className="my-0.5" />
                       )}
                       <p className="text-xs text-muted-foreground truncate">{b.packageName} · {b.eventType}</p>
-                      <p className="text-xs text-muted-foreground truncate">{b.date} · {b.startTime}</p>
+                      <p className="text-xs text-muted-foreground truncate"><span className="font-medium text-foreground/80">Event:</span> {formatEventDateTime(b.date, b.startTime)}</p>
                     </div>
                   </div>
 
@@ -581,14 +592,19 @@ export default function StudioBookings() {
                   </div>
                 )}
 
-                {(refsByBooking.get(String(b.id)) ?? []).length > 0 && (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    GCash Ref:{" "}
-                    <strong className="text-foreground font-mono">
-                      {(refsByBooking.get(String(b.id)) ?? []).join(", ")}
-                    </strong>
-                  </p>
-                )}
+                {(paymentsByBooking.get(String(b.id)) ?? []).map((p) => (
+                  <div key={p.id} className="mt-2 text-xs text-muted-foreground space-y-0.5">
+                    <p>
+                      GCash Ref: <strong className="text-foreground font-mono">{p.referenceNumber}</strong>
+                      {p.matchingStatus === "rejected" && <span className="text-destructive"> · Rejected</span>}
+                    </p>
+                    <p>
+                      <span className="font-medium text-foreground/80">Date paid:</span> {formatDateOnly(p.paymentDate)}
+                      {" · "}
+                      <span className="font-medium text-foreground/80">Submitted:</span> {formatSubmittedAt(p.createdAt)}
+                    </p>
+                  </div>
+                ))}
 
                 {/* Only surface what needs the owner's attention below the row */}
                 {b.hasActiveCancellationRequest && (
@@ -886,8 +902,16 @@ export default function StudioBookings() {
                       <span className="font-medium">{paymentToReview.payerName ?? "—"}</span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">Payment Date</span>
-                      <span className="font-medium">{paymentToReview.paymentDate}</span>
+                      <span className="text-muted-foreground">Event</span>
+                      <span className="font-medium">{formatEventDateTime(reviewingPaymentFor.date, reviewingPaymentFor.startTime)}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">Date paid (per client)</span>
+                      <span className="font-medium">{formatDateOnly(paymentToReview.paymentDate)}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">Submitted in system</span>
+                      <span className="font-medium">{formatSubmittedAt(paymentToReview.createdAt)}</span>
                     </div>
                     {paymentToReview.notes && (
                       <div className="pt-1 border-t border-border/50 mt-1">

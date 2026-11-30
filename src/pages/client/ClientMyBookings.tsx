@@ -571,7 +571,10 @@ export default function MyBookings() {
   const safeBookings = bookings || [];
   const activeBookings = safeBookings
     .filter((b) => !TERMINAL_STATUSES.includes(b.status))
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    .sort((a: any, b: any) =>
+      new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime() ||
+      Number(b.id) - Number(a.id)
+    );
 
   // Every pending / confirmed / in-progress booking is "current".
   const currentBookings = activeBookings.filter(matchesSearch);
@@ -649,7 +652,7 @@ export default function MyBookings() {
               currentBookings.length > 0 ? (
                 <section className="space-y-3">
                   <p className="text-xs text-muted-foreground px-1">
-                    {currentBookings.length} current booking{currentBookings.length > 1 ? "s" : ""}, soonest first
+                    {currentBookings.length} current booking{currentBookings.length > 1 ? "s" : ""}, newest first
                   </p>
                   {currentPager.pageItems.map((b) => (
                     <CurrentBookingCard key={b.id} booking={b} photographer={photographerFor(b)} matchedRef={matchedRefFor(b)} />

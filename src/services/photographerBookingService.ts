@@ -54,6 +54,9 @@ type RawStudioBooking = {
   end_time: string | null;
   location_type: string;
   event_address: string | null;
+  province?: { id: number; name: string } | null;
+  city_municipality?: { id: number; name: string } | null;
+  barangay?: { id: number; name: string } | null;
   guest_count: number | null;
   special_requests: string | null;
   coverage_area_notice: boolean;
@@ -210,6 +213,8 @@ export interface StudioBookingRecord {
   endTime: string | null;
   locationType: string;
   eventAddress: string | null;
+  /** Venue + barangay + city + province, as the client entered it. */
+  eventLocation: string;
   guestCount: number | null;
   specialRequests: string | null;
   coverageAreaNotice: boolean;
@@ -285,6 +290,10 @@ function toStudioBooking(raw: RawStudioBooking): StudioBookingRecord {
     endTime: raw.end_time,
     locationType: raw.location_type,
     eventAddress: raw.event_address,
+    eventLocation: [raw.event_address, raw.barangay?.name, raw.city_municipality?.name, raw.province?.name]
+      .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+      .map((v) => v.trim())
+      .join(", "),
     guestCount: raw.guest_count,
     specialRequests: raw.special_requests,
     coverageAreaNotice: raw.coverage_area_notice,

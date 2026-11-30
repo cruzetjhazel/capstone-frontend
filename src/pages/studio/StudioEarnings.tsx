@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
+import { useNavigate } from "react-router-dom";
+import { formatDateOnly, formatEventDateTime, formatSubmittedAt } from "@/lib/bookingTime";
 import { DashboardLayout } from "@/components/DashboardLayout";
 import {
   PhilippinePeso, TrendingUp, Clock, ArrowUpRight, Search, X, ExternalLink,
-  User, Package as PackageIcon, Receipt, CheckCircle, Loader2, AlertTriangle,
-  ShieldCheck, XCircle, MapPin, Users as UsersIcon
+  User, Calendar, Receipt, CheckCircle, Loader2, AlertTriangle,
+  ShieldCheck, XCircle
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -50,6 +52,7 @@ function money(value: number): string {
 }
 
 export default function StudioEarnings() {
+  const navigate = useNavigate();
   const [payments, setPayments] = useState<PhotographerPayment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -387,8 +390,8 @@ export default function StudioEarnings() {
                     <tr className="border-b border-border bg-muted/20">
                       <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">Payment ID</th>
                       <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">Client</th>
-                      <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider hidden md:table-cell">Event</th>
-                      <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider hidden sm:table-cell">Date</th>
+                      <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider hidden md:table-cell">Event Type</th>
+                      <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider hidden sm:table-cell">Date Paid</th>
                       <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">Amount & Type</th>
                       <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">Status</th>
                       <th className="px-6 py-4 text-xs font-bold text-muted-foreground uppercase tracking-wider">GCash Ref</th>
@@ -414,7 +417,8 @@ export default function StudioEarnings() {
                               </span>
                             </td>
                             <td className="px-6 py-4 text-sm text-muted-foreground hidden sm:table-cell">
-                              {new Date(p.paymentDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                              <p>{formatDateOnly(p.paymentDate)}</p>
+                              <p className="text-[10px] mt-0.5">{p.type === "onsite" ? "Recorded" : "Submitted"} {formatSubmittedAt(p.createdAt)}</p>
                             </td>
                             <td className="px-6 py-4">
                               <div className="flex flex-col">
@@ -509,57 +513,50 @@ export default function StudioEarnings() {
                   </div>
                 </div>
 
-                <div className="space-y-4">
+                                <div className="space-y-4">
                   <h3 className="text-sm font-bold flex items-center gap-2 uppercase tracking-wider text-muted-foreground border-b border-border/50 pb-2">
-                    <User className="w-4 h-4 text-primary" />
-                    Client Information
+                    <Calendar className="w-4 h-4 text-primary" />
+                    Event
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                    <FormInput label="Full Name" value={selectedPayment.clientName} icon={<User className="w-4 h-4" />} />
+                    <FormInput label="Client Name" value={selectedPayment.clientName} icon={<User className="w-4 h-4" />} />
+                    <FormInput label="Booking ID" value={`#${selectedPayment.bookingId}`} />
                     <FormInput label="Event Type" value={selectedPayment.eventType} />
+                    <FormInput
+                      label="Event Date & Time"
+                      value={
+                        isLoadingBooking ? "Loading…"
+                        : bookingDetail ? formatEventDateTime(bookingDetail.date, bookingDetail.startTime, bookingDetail.endTime)
+                        : "—"
+                      }
+                    />
                   </div>
+                  {!isLoadingBooking && bookingError && (
+                    <p className="text-xs text-destructive">{bookingError}</p>
+                  )}
                 </div>
 
-                {selectedPayment.type !== "onsite" && <PaymentTrail payment={selectedPayment} />}
-
-                {isLoadingBooking && (
-                  <div className="flex items-center justify-center py-8 text-muted-foreground gap-2">
-                    <Loader2 className="w-4 h-4 animate-spin" /> Loading booking details…
+                <div className="space-y-4">
+                  <h3 className="text-sm font-bold flex items-center gap-2 uppercase tracking-wider text-muted-foreground border-b border-border/50 pb-2">
+                    <Receipt className="w-4 h-4 text-primary" />
+                    Payment
+                  </h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <FormInput label="Payment Plan" value={getPlanLabel(selectedPayment)} />
+                    <FormInput label="Amount" value={money(selectedPayment.amount)} />
+                    <FormInput label="GCash Reference" value={selectedPayment.referenceNumber ?? "Onsite payment (cash)"} />
+                    <FormInput label="Payer Name" value={selectedPayment.payerName ?? "—"} />
+                    <FormInput label="Date Paid (per client)" value={formatDateOnly(selectedPayment.paymentDate)} />
+                    <FormInput
+                      label={selectedPayment.type === "onsite" ? "Recorded On" : "Submitted in System"}
+                      value={formatSubmittedAt(selectedPayment.createdAt)}
+                    />
+                    {selectedPayment.verifiedAt && (
+                      <FormInput label="Verified On" value={formatSubmittedAt(selectedPayment.verifiedAt)} />
+                    )}
                   </div>
-                )}
-
-                {!isLoadingBooking && bookingError && (
-                  <p className="text-sm text-destructive text-center py-4">{bookingError}</p>
-                )}
-
-                {!isLoadingBooking && bookingDetail && (
-                  <div className="space-y-4">
-                    <h3 className="text-sm font-bold flex items-center gap-2 uppercase tracking-wider text-muted-foreground border-b border-border/50 pb-2">
-                      <PackageIcon className="w-4 h-4 text-primary" />
-                      Package & Finances
-                    </h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                      <div className="md:col-span-2">
-                        <FormInput label="Selected Package" value={bookingDetail.packageName} />
-                      </div>
-                      <FormInput label="Total Event Cost" value={money(bookingDetail.totalPrice)} />
-                      <FormInput label="Remaining Balance" value={money(bookingDetail.remainingBalance)} />
-                      {bookingDetail.eventAddress && (
-                        <div className="md:col-span-2">
-                          <FormInput label="Location" value={bookingDetail.eventAddress} icon={<MapPin className="w-4 h-4" />} />
-                        </div>
-                      )}
-                      {bookingDetail.guestCount != null && (
-                        <FormInput label="Guest Count" value={String(bookingDetail.guestCount)} icon={<UsersIcon className="w-4 h-4" />} />
-                      )}
-                      {bookingDetail.specialRequests && (
-                        <div className="md:col-span-2">
-                          <FormInput label="Special Requests" value={bookingDetail.specialRequests} />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
+                  {selectedPayment.type !== "onsite" && <PaymentTrail payment={selectedPayment} />}
+                </div>
 
                 {/* Manual review actions — only for online GCash payments that failed auto-matching */}
                 {getDisplayStatus(selectedPayment) === "needs_review" && (
@@ -619,6 +616,9 @@ export default function StudioEarnings() {
                     Record Onsite Payment
                   </Button>
                 )}
+                <Button variant="outline" className="gap-1.5" onClick={() => navigate(`/studio/bookings/${selectedPayment.bookingId}`)}>
+                  <ExternalLink className="w-3.5 h-3.5" /> View Booking Details
+                </Button>
                 <Button variant="outline" onClick={closeDetails}>Close</Button>
               </div>
             </div>

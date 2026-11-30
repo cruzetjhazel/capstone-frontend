@@ -373,7 +373,7 @@ export default function BookingPay() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="when" className="text-xs font-medium">Date Paid *</Label>
+                  <Label htmlFor="when" className="text-xs font-medium">Date You Paid on GCash *</Label>
                   <Input
                     id="when"
                     type="date"

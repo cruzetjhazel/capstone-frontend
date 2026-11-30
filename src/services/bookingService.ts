@@ -38,6 +38,9 @@ type RawBooking = {
   city_municipality: { id: number; name: string } | null;
   barangay: { id: number; name: string } | null;
   guest_count: number | null;
+  special_requests?: string | null;
+  custom_event_type?: string | null;
+  add_ons_snapshot?: { name: string; price: number | string }[] | null;
   subtotal: string;
   total_price: string;
   travel_fee?: string | null;
@@ -243,7 +246,7 @@ function toBookingRecord(raw: RawBooking): BookingRecord {
     photographerName: raw.photographer.name,
     photographerAvatar: raw.photographer.name.slice(0, 2).toUpperCase(),
     photographerPhotoUrl: raw.photographer.avatar ?? null,
-    eventType: raw.event_type,
+    eventType: raw.custom_event_type || raw.event_type,
     date: raw.event_date,
     startTime: raw.start_time,
     endTime: raw.end_time,
@@ -255,6 +258,8 @@ function toBookingRecord(raw: RawBooking): BookingRecord {
     locationType: raw.location_type ?? null,
     guestCount: raw.guest_count != null ? String(raw.guest_count) : "",
     notes: "",
+    specialRequests: raw.special_requests?.trim() || null,
+    requestedAddOns: (raw.add_ons_snapshot ?? []).map((a) => ({ name: a.name, price: Number(a.price) })),
     contactName: raw.client.name,
     contactPhone: "",
     contactEmail: "",

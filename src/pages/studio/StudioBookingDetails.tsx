@@ -50,6 +50,7 @@ import {
 import { usePayments, useVerifyPayment, useRejectPayment } from "@/hooks/usePayments";
 import type { StudioBookingRecord } from "@/services/photographerBookingService";
 import { useEffect, useState } from "react";
+import { formatDateOnly, formatTimeOnly, formatSubmittedAt } from "@/lib/bookingTime";
 
 // A "pending" booking's 48h review window (set by CreateBookingAction) may
 // have lapsed server-side before ExpireStaleBookingHoldsAction next runs and
@@ -789,21 +790,21 @@ export default function StudioBookingDetail() {
                 </h4>
                 <div className="grid grid-cols-3 gap-2">
                   <span className="text-muted-foreground">Event Date:</span>
-                  <span className="col-span-2 font-medium">{booking.date}</span>
+                  <span className="col-span-2 font-medium">{formatDateOnly(booking.date)}</span>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
-                  <span className="text-muted-foreground">Time Slot:</span>
-                  <span className="col-span-2 font-medium">{booking.startTime}{booking.endTime ? ` - ${booking.endTime}` : ""}</span>
+                  <span className="text-muted-foreground">Event Time:</span>
+                  <span className="col-span-2 font-medium">{formatTimeOnly(booking.startTime)}{booking.endTime ? ` – ${formatTimeOnly(booking.endTime)}` : ""}</span>
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <span className="text-muted-foreground">Location:</span>
                   <span className="col-span-2 font-medium capitalize">{booking.locationType.replace(/_/g, " ")}</span>
                 </div>
-                {booking.eventAddress && (
+                {booking.eventLocation && (
                   <div className="grid grid-cols-3 gap-2">
                     <span className="text-muted-foreground">Address:</span>
                     <span className="col-span-2 font-medium flex items-start gap-1">
-                      <MapPin className="w-3.5 h-3.5 mt-0.5 shrink-0 text-primary" /> {booking.eventAddress}
+                      <MapPin className="w-3.5 h-3.5 mt-0.5 shrink-0 text-primary" /> {booking.eventLocation}
                     </span>
                   </div>
                 )}
@@ -856,7 +857,7 @@ export default function StudioBookingDetail() {
 </span>
                 </div>
                 <div className="pt-2 border-t border-border/30 mt-2">
-                  <span className="text-muted-foreground block text-xs mb-1">Special Instructions:</span>
+                  <span className="text-muted-foreground block text-xs mb-1">Special Requests / Notes:</span>
                   <p className="font-medium text-xs text-foreground italic bg-background p-2 rounded border border-border/40">
                     "{booking.specialRequests || "No special requests provided."}"
                   </p>
@@ -1008,7 +1009,9 @@ export default function StudioBookingDetail() {
                     <div key={p.id} className="flex items-center justify-between gap-3 bg-background/80 p-3 rounded-lg border border-border/40 text-xs">
                       <div>
                         <p className="font-mono font-semibold text-sm text-foreground">{p.referenceNumber ?? "Onsite payment (cash)"}</p>
-                        <p className="text-muted-foreground">{p.paymentDate}{p.payerName ? ` · ${p.payerName}` : ""}</p>
+                        {p.payerName && <p className="text-muted-foreground">{p.payerName}</p>}
+                        <p className="text-muted-foreground"><span className="font-medium text-foreground/80">Date paid:</span> {formatDateOnly(p.paymentDate)}</p>
+                        <p className="text-muted-foreground"><span className="font-medium text-foreground/80">{p.type === "onsite" ? "Recorded:" : "Submitted:"}</span> {formatSubmittedAt(p.createdAt)}</p>
                       </div>
                       <div className="text-right">
                         <p className="font-bold text-primary">₱{p.amount.toLocaleString()}</p>
@@ -1370,8 +1373,16 @@ export default function StudioBookingDetail() {
                     <span className="font-semibold">{paymentToReview.payerName ?? "—"}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Payment Date:</span>
-                    <span className="font-semibold">{paymentToReview.paymentDate}</span>
+                    <span className="text-muted-foreground">Event:</span>
+                    <span className="font-semibold">{formatDateOnly(booking.date)} · {formatTimeOnly(booking.startTime)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Date paid (per client):</span>
+                    <span className="font-semibold">{formatDateOnly(paymentToReview.paymentDate)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Submitted in system:</span>
+                    <span className="font-semibold">{formatSubmittedAt(paymentToReview.createdAt)}</span>
                   </div>
                 </div>
 

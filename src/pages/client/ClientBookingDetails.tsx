@@ -12,6 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { bookingService } from "@/services/bookingService";
 import { NoShowCase } from "@/components/booking/NoShowCase";
 import { cn, getInitials, formatGcashRef } from "@/lib/utils";
+import { formatDateOnly, formatSubmittedAt } from "@/lib/bookingTime";
 import {
   Calendar, Clock, MapPin, ArrowLeft,
   AlertCircle, ChevronDown, X, CalendarPlus, FileX, Edit3, Loader2, Sparkles, Receipt,
@@ -692,8 +693,8 @@ export default function BookingDetails() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <InfoItem Icon={Calendar} label="Date">{formatDate(booking.date)}</InfoItem>
-                  <InfoItem Icon={Clock} label={booking.endTime ? "Coverage" : "Start time"}>
+                  <InfoItem Icon={Calendar} label="Event Date">{formatDate(booking.date)}</InfoItem>
+                  <InfoItem Icon={Clock} label={booking.endTime ? "Event Time" : "Event Start Time"}>
                     {formatTime(booking.startTime)}{booking.endTime ? ` – ${formatTime(booking.endTime)}` : ""}
                   </InfoItem>
                   <InfoItem Icon={MapPin} label="Venue">
@@ -711,6 +712,44 @@ export default function BookingDetails() {
                   </InfoItem>
                 </div>
               )}
+
+              {(() => {
+                const b = booking as any;
+                const locType = String(b.locationType ?? "").replace(/_/g, " ");
+                const guests = Number(b.guestCount);
+                const requested: { name: string; price: number }[] = b.requestedAddOns ?? [];
+                return (
+                  <div className="pt-4 border-t border-border/60 space-y-4">
+                    <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Your request</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <InfoItem Icon={MapPin} label="Location type">
+                        {locType ? <span className="capitalize">{locType}</span> : <span className="text-muted-foreground font-normal">Not provided</span>}
+                      </InfoItem>
+                      <InfoItem Icon={Users} label="Guests">
+                        {guests > 0 ? `${guests} ${guests === 1 ? "guest" : "guests"}` : <span className="text-muted-foreground font-normal">Not provided</span>}
+                      </InfoItem>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground mb-1">Special requests / notes</p>
+                      <p className="text-sm text-foreground bg-muted/30 border border-border/40 rounded-lg p-3 whitespace-pre-wrap break-words">
+                        {b.specialRequests || <span className="text-muted-foreground">None provided.</span>}
+                      </p>
+                    </div>
+                    {requested.length > 0 && (
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-2">Add-ons you chose</p>
+                        <div className="flex flex-wrap gap-2">
+                          {requested.map((a) => (
+                            <span key={a.name} className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-3 py-1.5 text-xs text-foreground">
+                              {a.name} · {formatPrice(a.price)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="pt-4 border-t border-border/60">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">What's included</p>
@@ -962,7 +1001,8 @@ export default function BookingDetails() {
                         <div key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-muted/30 px-3 py-1.5">
                           <div className="min-w-0">
                             <p className="font-mono font-semibold text-foreground truncate">{p.referenceNumber ? formatGcashRef(p.referenceNumber) : "Onsite payment (cash)"}</p>
-                            <p className="text-muted-foreground">{p.paymentDate}</p>
+                            <p className="text-muted-foreground"><span className="font-medium text-foreground/80">Date paid:</span> {formatDateOnly(p.paymentDate)}</p>
+                            <p className="text-muted-foreground"><span className="font-medium text-foreground/80">{p.referenceNumber ? "Submitted:" : "Recorded:"}</span> {formatSubmittedAt(p.createdAt)}</p>
                           </div>
                           <div className="text-right shrink-0">
                             <p className="font-semibold">{formatPrice(p.amount)}</p>
