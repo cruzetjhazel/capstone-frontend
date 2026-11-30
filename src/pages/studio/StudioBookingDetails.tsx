@@ -554,7 +554,22 @@ export default function StudioBookingDetail() {
             <div className="bg-amber-500/10 p-4 rounded-xl border border-amber-500/20 flex flex-col sm:flex-row sm:items-center gap-3 justify-between text-amber-800 dark:text-amber-300 text-sm">
               <div className="flex items-center gap-3">
                 <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-                <span>Waitlisted — another booking holds this time, so this client cannot pay. If that booking is declined, cancelled or not paid in time, the oldest waitlisted client is offered the time automatically. They must accept it, then you accept or decline the request.</span>
+                <div className="space-y-2">
+                  {(() => {
+                    const frontBooking = booking.supersededByBookingId
+                      ? allBookings.find((x) => String(x.id) === String(booking.supersededByBookingId))
+                      : undefined;
+                    return frontBooking ? (
+                      <p className="font-medium">
+                        In front of this request: {frontBooking.clientName} (Booking #{frontBooking.id}, {frontBooking.status}
+                        {frontBooking.paymentStatus === "partially_paid" || frontBooking.paymentStatus === "fully_paid" ? ", paid" : ", unpaid"}) ·{" "}
+                        {frontBooking.packageName} · {frontBooking.date} · {frontBooking.startTime}
+                        <button type="button" className="ml-2 underline" onClick={() => navigate(`/studio/bookings/${frontBooking.id}`)}>View</button>
+                      </p>
+                    ) : null;
+                  })()}
+                  <span>Waitlisted — another booking holds this time, so this client cannot pay. If that booking is declined, cancelled or not paid in time, the oldest waitlisted client is offered the time automatically. They must accept it, then you accept or decline the request.</span>
+                </div>
               </div>
               <Button size="sm" variant="outline" className="h-8 text-xs bg-background shrink-0 text-destructive border-destructive/30 hover:bg-destructive/10"
                 onClick={() => { setCancelReason(""); setActiveModal("cancel_booking"); }}>
