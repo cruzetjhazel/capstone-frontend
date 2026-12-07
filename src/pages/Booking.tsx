@@ -637,9 +637,9 @@ const { data: myBookings } = useBookings(user?.email, role === "client");
   const [guestCount, setGuestCount] = useState(restored?.guestCount ?? "");
   const [notes, setNotes] = useState(restored?.notes ?? "");
 
-  const [contactName, setContactName] = useState(restored?.contactName ?? (user?.name || ""));
-  const [contactPhone, setContactPhone] = useState(restored?.contactPhone ?? "");
-  const [contactEmail, setContactEmail] = useState(restored?.contactEmail ?? (user?.email || ""));
+  const [contactName, setContactName] = useState(user?.name || "");
+  const [contactPhone, setContactPhone] = useState("");
+  const [contactEmail, setContactEmail] = useState(user?.email || "");
 
   // contactName/contactEmail can init synchronously from useRole()'s user,
   // but the phone number comes from a separate query that resolves after
@@ -2397,25 +2397,25 @@ const { data: myBookings } = useBookings(user?.email, role === "client");
                     </div>
                     <div>
                       <h4 className="font-heading font-semibold text-sm">Contact Information</h4>
-                      <p className="text-xs text-muted-foreground">How can the photographer reach you?</p>
+                      <p className="text-xs text-muted-foreground">Taken from your account.</p>
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <div className="space-y-2">
                       <Label htmlFor="contactName" className="flex items-center gap-1.5">Full Name <span className="text-destructive">*</span></Label>
                       <Input id="contactName" placeholder="Juan Dela Cruz"
-                        value={contactName} onChange={(e) => setContactName(e.target.value)} />
+                        value={contactName} readOnly />
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="contactPhone" className="flex items-center gap-1.5"><Phone className="w-3 h-3 text-muted-foreground/70" /> Phone Number <span className="text-destructive">*</span></Label>
                       <Input id="contactPhone" placeholder="09XX XXX XXXX"
-                        value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} />
+                        value={contactPhone} readOnly={!!clientProfile?.phoneNumber} onChange={(e) => setContactPhone(e.target.value)} />
                     </div>
                   </div>
                   <div className="space-y-2 mt-5">
                     <Label htmlFor="contactEmail" className="flex items-center gap-1.5"><Mail className="w-3 h-3 text-muted-foreground/70" /> Email Address <span className="text-destructive">*</span></Label>
                     <Input id="contactEmail" type="email" placeholder="juan@email.com"
-                      value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
+                      value={contactEmail} readOnly />
                   </div>
                 </div>
 
